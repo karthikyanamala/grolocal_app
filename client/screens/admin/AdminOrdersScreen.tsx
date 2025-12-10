@@ -240,7 +240,7 @@ export default function AdminOrdersScreen() {
           <View style={styles.orderInfo}>
             <View style={styles.orderIdRow}>
               <ThemedText style={styles.orderId}>
-                #{order.id.slice(0, 8).toUpperCase()}
+                #{order.id.slice(-8).toUpperCase()}
               </ThemedText>
               <View
                 style={[
@@ -470,7 +470,7 @@ export default function AdminOrdersScreen() {
         onRequestClose={() => setCancelModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
             <ThemedText style={styles.modalTitle}>Cancel Order</ThemedText>
             <ThemedText style={styles.modalSubtitle}>
               Please enter a reason for cancellation. This will be shown to the customer.
@@ -518,7 +518,7 @@ export default function AdminOrdersScreen() {
         onRequestClose={() => setAssignModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
             <ThemedText style={styles.modalTitle}>Assign Delivery</ThemedText>
             <ThemedText style={styles.modalSubtitle}>
               Select a delivery partner to assign this order.

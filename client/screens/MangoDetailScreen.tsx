@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { View, StyleSheet, ScrollView, Image, Pressable, ActivityIndicator } from "react-native";
+import React, { useState, useEffect } from "react";
+import { View, StyleSheet, ScrollView, Image, Pressable, ActivityIndicator, Animated } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRoute, RouteProp } from "@react-navigation/native";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -32,8 +32,14 @@ export default function MangoDetailScreen() {
   const route = useRoute<MangoDetailRouteProp>();
   const { mangoId } = route.params;
   const { theme } = useTheme();
-  const { addItem } = useCart();
+  const { items, addItem, updateQuantity } = useCart();
   const [quantity, setQuantity] = useState(1);
+  const [showAddedFeedback, setShowAddedFeedback] = useState(false);
+  const [addedQuantity, setAddedQuantity] = useState(0);
+  const fadeAnim = useState(new Animated.Value(0))[0];
+
+  const cartItem = items.find((item) => item.id === mangoId);
+  const cartQuantity = cartItem?.quantity || 0;
 
   const { data: mango, isLoading } = useQuery<MangoVariety>({
     queryKey: ["/api/mangoes", mangoId],
@@ -48,6 +54,30 @@ export default function MangoDetailScreen() {
       imageUrl: mango.imageUrl,
       farmerName: mango.farmerName,
     }, quantity);
+    
+    setAddedQuantity(quantity);
+    setShowAddedFeedback(true);
+    Animated.sequence([
+      Animated.timing(fadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }),
+      Animated.delay(1500),
+      Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }),
+    ]).start(() => setShowAddedFeedback(false));
+    
+    setQuantity(1);
+  };
+
+  const handleIncrementCart = () => {
+    if (cartItem) {
+      updateQuantity(mangoId, cartQuantity + 1);
+    }
+  };
+
+  const handleDecrementCart = () => {
+    if (cartItem && cartQuantity > 1) {
+      updateQuantity(mangoId, cartQuantity - 1);
+    } else if (cartItem && cartQuantity === 1) {
+      updateQuantity(mangoId, 0);
+    }
   };
 
   const incrementQuantity = () => setQuantity((q) => q + 1);
@@ -139,46 +169,90 @@ export default function MangoDetailScreen() {
             </View>
           </View>
 
-          <View style={styles.quantitySection}>
-            <ThemedText style={styles.sectionTitle}>Select Quantity (kg)</ThemedText>
-            <View style={styles.quantityRow}>
-              <Pressable
-                onPress={decrementQuantity}
-                style={({ pressed }) => [
-                  styles.quantityButton,
-                  { backgroundColor: theme.backgroundSecondary, opacity: pressed ? 0.8 : 1 },
-                ]}
-              >
-                <Feather name="minus" size={20} color={theme.text} />
-              </Pressable>
-              <ThemedText style={styles.quantityText}>{quantity} kg</ThemedText>
-              <Pressable
-                onPress={incrementQuantity}
-                style={({ pressed }) => [
-                  styles.quantityButton,
-                  { backgroundColor: theme.backgroundSecondary, opacity: pressed ? 0.8 : 1 },
-                ]}
-              >
-                <Feather name="plus" size={20} color={theme.text} />
-              </Pressable>
+          {cartQuantity === 0 ? (
+            <View style={styles.quantitySection}>
+              <ThemedText style={styles.sectionTitle}>Select Quantity (kg)</ThemedText>
+              <View style={styles.quantityRow}>
+                <Pressable
+                  onPress={decrementQuantity}
+                  style={({ pressed }) => [
+                    styles.quantityButton,
+                    { backgroundColor: theme.backgroundSecondary, opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <Feather name="minus" size={20} color={theme.text} />
+                </Pressable>
+                <ThemedText style={styles.quantityText}>{quantity} kg</ThemedText>
+                <Pressable
+                  onPress={incrementQuantity}
+                  style={({ pressed }) => [
+                    styles.quantityButton,
+                    { backgroundColor: theme.backgroundSecondary, opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <Feather name="plus" size={20} color={theme.text} />
+                </Pressable>
+              </View>
             </View>
-          </View>
+          ) : (
+            <View style={[styles.inCartBanner, { backgroundColor: theme.backgroundSecondary }]}>
+              <Feather name="check-circle" size={20} color={Colors.light.success} />
+              <ThemedText style={styles.inCartBannerText}>
+                {cartQuantity} kg in your cart - adjust quantity below
+              </ThemedText>
+            </View>
+          )}
         </View>
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + Spacing.lg, backgroundColor: theme.backgroundDefault }]}>
-        <View style={styles.totalSection}>
-          <ThemedText style={styles.totalLabel}>Total</ThemedText>
-          <ThemedText style={styles.totalPrice}>Rs. {totalPrice.toFixed(2)}</ThemedText>
-        </View>
-        <Pressable
-          onPress={handleAddToCart}
-          style={({ pressed }) => [styles.addButton, { opacity: pressed ? 0.8 : 1 }]}
-        >
-          <Feather name="shopping-cart" size={20} color="#FFFFFF" />
-          <ThemedText style={styles.addButtonText}>Add to Cart</ThemedText>
-        </Pressable>
+        {cartQuantity > 0 ? (
+          <>
+            <View style={styles.totalSection}>
+              <ThemedText style={styles.inCartLabel}>In Cart</ThemedText>
+              <ThemedText style={styles.totalPrice}>Rs. {(parseFloat(mango.pricePerKg) * cartQuantity).toFixed(2)}</ThemedText>
+            </View>
+            <View style={styles.cartQuantityControl}>
+              <Pressable
+                onPress={handleDecrementCart}
+                style={({ pressed }) => [styles.cartQuantityButton, { opacity: pressed ? 0.8 : 1 }]}
+              >
+                <Feather name={cartQuantity === 1 ? "trash-2" : "minus"} size={18} color="#FFFFFF" />
+              </Pressable>
+              <View style={styles.cartQuantityDisplay}>
+                <ThemedText style={styles.cartQuantityText}>{cartQuantity} kg</ThemedText>
+              </View>
+              <Pressable
+                onPress={handleIncrementCart}
+                style={({ pressed }) => [styles.cartQuantityButton, { opacity: pressed ? 0.8 : 1 }]}
+              >
+                <Feather name="plus" size={18} color="#FFFFFF" />
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.totalSection}>
+              <ThemedText style={styles.totalLabel}>Total</ThemedText>
+              <ThemedText style={styles.totalPrice}>Rs. {totalPrice.toFixed(2)}</ThemedText>
+            </View>
+            <Pressable
+              onPress={handleAddToCart}
+              style={({ pressed }) => [styles.addButton, { opacity: pressed ? 0.8 : 1 }]}
+            >
+              <Feather name="shopping-cart" size={20} color="#FFFFFF" />
+              <ThemedText style={styles.addButtonText}>Add to Cart</ThemedText>
+            </Pressable>
+          </>
+        )}
       </View>
+      
+      {showAddedFeedback ? (
+        <Animated.View style={[styles.addedFeedback, { opacity: fadeAnim }]}>
+          <Feather name="check-circle" size={20} color="#FFFFFF" />
+          <ThemedText style={styles.addedFeedbackText}>Added {addedQuantity} kg to cart</ThemedText>
+        </Animated.View>
+      ) : null}
     </ThemedView>
   );
 }
@@ -351,5 +425,62 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     marginLeft: Spacing.sm,
+  },
+  inCartLabel: {
+    fontSize: 12,
+    opacity: 0.6,
+    color: Colors.light.success,
+  },
+  cartQuantityControl: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.light.accent,
+    borderRadius: BorderRadius.sm,
+    overflow: "hidden",
+  },
+  cartQuantityButton: {
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+  },
+  cartQuantityDisplay: {
+    backgroundColor: "#FFFFFF",
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+  },
+  cartQuantityText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: Colors.light.accent,
+  },
+  addedFeedback: {
+    position: "absolute",
+    bottom: 120,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.light.success,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    ...Shadows.button,
+  },
+  addedFeedbackText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+    marginLeft: Spacing.sm,
+  },
+  inCartBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    marginBottom: Spacing.xl,
+  },
+  inCartBannerText: {
+    fontSize: 14,
+    fontWeight: "500",
+    marginLeft: Spacing.sm,
+    flex: 1,
   },
 });

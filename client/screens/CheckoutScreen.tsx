@@ -53,6 +53,7 @@ export default function CheckoutScreen() {
     onSuccess: async (order) => {
       await clearCart();
       queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
       navigation.reset({
         index: 0,
         routes: [{ name: "Main" }, { name: "OrderConfirmation", params: { orderId: order.id } }],
@@ -132,6 +133,7 @@ export default function CheckoutScreen() {
           if (result.success) {
             await clearCart();
             queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+            queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
             navigation.reset({
               index: 0,
               routes: [{ name: "Main" }, { name: "OrderConfirmation", params: { orderId } }],

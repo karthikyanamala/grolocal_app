@@ -95,7 +95,7 @@ export default function DeliveryDashboardScreen() {
     
     Alert.alert(
       "Confirm Delivery",
-      `Mark order #${order.id.slice(0, 8).toUpperCase()} as delivered?${paymentInfo}`,
+      `Mark order #${order.id.slice(-8).toUpperCase()} as delivered?${paymentInfo}`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Confirm", onPress: () => deliverMutation.mutate(order.id) },
@@ -116,7 +116,7 @@ export default function DeliveryDashboardScreen() {
           <View style={styles.orderInfo}>
             <View style={styles.orderIdRow}>
               <ThemedText style={styles.orderId}>
-                #{order.id.slice(0, 8).toUpperCase()}
+                #{order.id.slice(-8).toUpperCase()}
               </ThemedText>
               {isCOD ? (
                 <View style={[styles.codBadge, { backgroundColor: Colors.light.accent }]}>

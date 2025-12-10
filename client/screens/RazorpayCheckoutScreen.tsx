@@ -37,6 +37,7 @@ export default function RazorpayCheckoutScreen() {
     
     await clearCart();
     queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+    queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
     
     navigation.reset({
       index: 0,
