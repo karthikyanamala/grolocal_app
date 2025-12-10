@@ -58,9 +58,12 @@ interface DeliveryStaff {
 }
 
 const STATUS_OPTIONS = ["pending", "confirmed", "processing", "out_for_delivery", "delivered", "cancelled"];
+const PAYMENT_METHOD_OPTIONS = ["all", "cod", "razorpay"];
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "#FFA726",
+  payment_pending: "#FFA726",
+  payment_failed: "#EF5350",
   confirmed: "#42A5F5",
   processing: "#AB47BC",
   out_for_delivery: "#26A69A",
@@ -70,6 +73,8 @@ const STATUS_COLORS: Record<string, string> = {
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
+  payment_pending: "Payment Pending",
+  payment_failed: "Payment Failed",
   confirmed: "Confirmed",
   processing: "Processing",
   out_for_delivery: "Out for Delivery",
@@ -101,6 +106,7 @@ export default function AdminOrdersScreen() {
   const { theme } = useTheme();
   const queryClient = useQueryClient();
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
+  const [filterPaymentMethod, setFilterPaymentMethod] = useState<string>("all");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
@@ -166,14 +172,23 @@ export default function AdminOrdersScreen() {
   });
 
   const filteredOrders = useMemo(() => {
-    if (!searchQuery.trim()) return orders;
-    const query = searchQuery.toLowerCase().trim();
-    return orders.filter((order) =>
-      order.id.toLowerCase().includes(query) ||
-      order.user?.name?.toLowerCase().includes(query) ||
-      order.user?.phone?.includes(query)
-    );
-  }, [orders, searchQuery]);
+    let result = orders;
+    
+    if (filterPaymentMethod !== "all") {
+      result = result.filter((order) => order.paymentMethod === filterPaymentMethod);
+    }
+    
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim();
+      result = result.filter((order) =>
+        order.id.toLowerCase().includes(query) ||
+        order.user?.name?.toLowerCase().includes(query) ||
+        order.user?.phone?.includes(query)
+      );
+    }
+    
+    return result;
+  }, [orders, searchQuery, filterPaymentMethod]);
 
   const openCancelModal = (orderId: string) => {
     setCancelOrderId(orderId);
@@ -345,7 +360,7 @@ export default function AdminOrdersScreen() {
               <View style={styles.section}>
                 <ThemedText style={styles.sectionTitle}>Update Status</ThemedText>
                 <View style={styles.statusButtons}>
-                  {STATUS_OPTIONS.filter(s => s !== "cancelled" && s !== "out_for_delivery").map((status) => renderStatusButton(order, status))}
+                  {STATUS_OPTIONS.filter(s => s !== "cancelled").map((status) => renderStatusButton(order, status))}
                 </View>
                 
                 {(order.status === "confirmed" || order.status === "processing") && deliveryStaff.length > 0 ? (
@@ -397,6 +412,34 @@ export default function AdminOrdersScreen() {
             <Feather name="x" size={18} color={theme.textSecondary} />
           </Pressable>
         ) : null}
+      </View>
+
+      <View style={styles.paymentMethodFilters}>
+        <ThemedText style={styles.filterLabel}>Payment:</ThemedText>
+        {PAYMENT_METHOD_OPTIONS.map((method) => (
+          <Pressable
+            key={method}
+            onPress={() => setFilterPaymentMethod(method)}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor:
+                  filterPaymentMethod === method
+                    ? Colors.light.success
+                    : theme.backgroundSecondary,
+              },
+            ]}
+          >
+            <ThemedText
+              style={[
+                styles.filterText,
+                { color: filterPaymentMethod === method ? "#FFFFFF" : theme.text },
+              ]}
+            >
+              {method === "all" ? "All" : method === "cod" ? "COD" : "Razorpay"}
+            </ThemedText>
+          </Pressable>
+        ))}
       </View>
 
       <View style={styles.filters}>
@@ -578,6 +621,18 @@ const styles = StyleSheet.create({
   },
   filters: {
     marginBottom: Spacing.md,
+  },
+  paymentMethodFilters: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  filterLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginRight: Spacing.xs,
   },
   filterList: {
     paddingHorizontal: Spacing.lg,
