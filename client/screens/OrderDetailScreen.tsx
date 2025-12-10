@@ -30,19 +30,23 @@ interface Order {
 }
 
 const STATUS_STEPS = [
-  { key: "pending", label: "Order Placed", icon: "check-circle" as const },
+  { key: "order_placed", label: "Order Placed", icon: "check-circle" as const },
   { key: "processing", label: "Processing", icon: "package" as const },
   { key: "out_for_delivery", label: "Out for Delivery", icon: "truck" as const },
   { key: "delivered", label: "Delivered", icon: "home" as const },
 ];
 
 function getStepStatus(currentStatus: string, stepKey: string): "completed" | "current" | "pending" {
-  const statusOrder = ["pending", "processing", "out_for_delivery", "delivered"];
-  const currentIndex = statusOrder.indexOf(currentStatus);
+  const normalizedStatus = currentStatus === "confirmed" ? "order_placed" : 
+                           currentStatus === "pending" ? "order_placed" : currentStatus;
+  
+  const statusOrder = ["order_placed", "processing", "out_for_delivery", "delivered"];
+  const currentIndex = statusOrder.indexOf(normalizedStatus);
   const stepIndex = statusOrder.indexOf(stepKey);
   
+  if (currentIndex === -1) return "pending";
   if (stepIndex < currentIndex) return "completed";
-  if (stepIndex === currentIndex) return "current";
+  if (stepIndex === currentIndex) return "completed";
   return "pending";
 }
 
