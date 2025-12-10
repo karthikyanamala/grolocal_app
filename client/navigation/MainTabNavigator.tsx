@@ -3,6 +3,7 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Feather } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, View, Text, Pressable } from "react-native";
+import { useQuery } from "@tanstack/react-query";
 import HomeScreen from "@/screens/HomeScreen";
 import OrdersScreen from "@/screens/OrdersScreen";
 import ProfileScreen from "@/screens/ProfileScreen";
@@ -15,6 +16,7 @@ import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RootStackParamList } from "./RootStackNavigator";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { SeedReturn } from "@shared/schema";
 
 export type MainTabParamList = {
   HomeTab: undefined;
@@ -45,6 +47,28 @@ function CartFAB() {
         <Text style={styles.badgeText}>{totalItems > 9 ? "9+" : totalItems}</Text>
       </View>
     </Pressable>
+  );
+}
+
+function AdminTabIcon({ color, size }: { color: string; size: number }) {
+  const { data: seedReturns = [] } = useQuery<SeedReturn[]>({
+    queryKey: ["/api/seed-returns?status=requested"],
+    refetchInterval: 30000, // Refresh every 30 seconds
+  });
+  
+  const pendingCount = seedReturns.length;
+  
+  return (
+    <View>
+      <Feather name="settings" size={size} color={color} />
+      {pendingCount > 0 ? (
+        <View style={styles.adminBadge}>
+          <Text style={styles.adminBadgeText}>
+            {pendingCount > 9 ? "9+" : pendingCount}
+          </Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -117,7 +141,7 @@ export default function MainTabNavigator() {
             options={{
               title: "Admin",
               tabBarIcon: ({ color, size }) => (
-                <Feather name="settings" size={size} color={color} />
+                <AdminTabIcon color={color} size={size} />
               ),
             }}
           />
@@ -154,6 +178,23 @@ const styles = StyleSheet.create({
   badgeText: {
     color: "#FFFFFF",
     fontSize: 11,
+    fontWeight: "700",
+  },
+  adminBadge: {
+    position: "absolute",
+    top: -6,
+    right: -10,
+    backgroundColor: Colors.light.error,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 4,
+  },
+  adminBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
     fontWeight: "700",
   },
 });
