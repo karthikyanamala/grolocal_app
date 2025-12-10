@@ -221,7 +221,7 @@ export default function AddressFormScreen() {
         onRequestClose={() => setShowBuildingPicker(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
             <View style={styles.modalHeader}>
               <ThemedText style={styles.modalTitle}>Select Building</ThemedText>
               <Pressable onPress={() => setShowBuildingPicker(false)}>
@@ -264,7 +264,7 @@ export default function AddressFormScreen() {
         onRequestClose={() => setShowFloorPicker(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.background }]}>
+          <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
             <View style={styles.modalHeader}>
               <ThemedText style={styles.modalTitle}>Select Floor</ThemedText>
               <Pressable onPress={() => setShowFloorPicker(false)}>
