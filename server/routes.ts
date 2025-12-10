@@ -294,7 +294,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             orderData.userId,
             validatedSeedsRedeemed,
             order.id,
-            validatedSeedDiscount
+            validatedSeedDiscount.toFixed(2)
           );
         } catch (redeemError) {
           console.error("Seed redemption error:", redeemError);
@@ -715,10 +715,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.put("/api/orders/:id/process-mangoes", async (req, res) => {
     try {
-      const { mangoCountPerKg } = req.body;
-      if (!mangoCountPerKg || mangoCountPerKg < 1) {
-        return res.status(400).json({ error: "Invalid mango count per kg" });
-      }
+      const { totalMangoCount, mangoCountPerKg } = req.body;
       
       const order = await storage.getOrder(req.params.id);
       if (!order) {
@@ -728,7 +725,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const items = await storage.getOrderItems(order.id);
       const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
       
-      const updatedOrder = await storage.updateOrderMangoCount(order.id, mangoCountPerKg, totalQuantity);
+      let finalTotalMangoCount = totalMangoCount;
+      let finalMangoCountPerKg = mangoCountPerKg;
+      
+      if (totalMangoCount && !mangoCountPerKg) {
+        finalMangoCountPerKg = Math.ceil(totalMangoCount / totalQuantity);
+      } else if (mangoCountPerKg && !totalMangoCount) {
+        finalTotalMangoCount = mangoCountPerKg * totalQuantity;
+      }
+      
+      if (!finalTotalMangoCount || finalTotalMangoCount < 1) {
+        return res.status(400).json({ error: "Invalid seed count" });
+      }
+      
+      const updatedOrder = await storage.updateOrderMangoCount(order.id, finalMangoCountPerKg || 0, totalQuantity, finalTotalMangoCount);
       
       if (order.status === "pending" || order.status === "payment_pending") {
         await storage.updateOrderStatus(order.id, "confirmed");
@@ -860,6 +870,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Update seed return status error:", error);
       res.status(500).json({ error: "Failed to update seed return status" });
+    }
+  });
+
+  app.put("/api/seed-returns/:id/schedule-pickup", async (req, res) => {
+    try {
+      const { pickupDate } = req.body;
+      
+      const seedReturn = await storage.getSeedReturnById(req.params.id);
+      if (!seedReturn) {
+        return res.status(404).json({ error: "Seed return not found" });
+      }
+      
+      const updatedReturn = await storage.updateSeedReturnPickupDate(req.params.id, new Date(pickupDate));
+      
+      const { sendSeedReturnNotification } = await import("./notifications");
+      const pickupDateFormatted = new Date(pickupDate).toLocaleDateString('en-IN', { 
+        weekday: 'long', 
+        day: 'numeric', 
+        month: 'short' 
+      });
+      sendSeedReturnNotification(
+        seedReturn.userId, 
+        seedReturn.orderId, 
+        `Pickup scheduled for ${pickupDateFormatted}`
+      ).catch(console.error);
+      
+      res.json(updatedReturn);
+    } catch (error) {
+      console.error("Schedule pickup error:", error);
+      res.status(500).json({ error: "Failed to schedule pickup" });
     }
   });
 

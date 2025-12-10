@@ -46,6 +46,7 @@ interface SeedReturn {
   status: string;
   requestedSeedCount: number;
   collectedSeedCount?: number;
+  pickupDate?: string;
 }
 
 const ORDER_STATUS_STEPS = [
@@ -403,6 +404,8 @@ export default function OrderDetailScreen() {
                     ? "Your seeds have been collected and credited to your Seed Wallet!"
                     : seedReturn.status === "picked_up"
                     ? "Our team is on the way to collect your seeds."
+                    : seedReturn.pickupDate 
+                    ? `Pickup scheduled for ${new Date(seedReturn.pickupDate).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}`
                     : "Our team will pick up your seeds soon."}
                 </ThemedText>
               </View>
@@ -466,7 +469,7 @@ export default function OrderDetailScreen() {
             <View style={styles.seedInputContainer}>
               <ThemedText style={styles.seedInputLabel}>Seed count:</ThemedText>
               <TextInput
-                style={[styles.seedInput, { color: theme.textPrimary, backgroundColor: theme.backgroundSecondary }]}
+                style={[styles.seedInput, { color: theme.text, backgroundColor: theme.backgroundSecondary }]}
                 value={seedCountToReturn}
                 onChangeText={setSeedCountToReturn}
                 keyboardType="number-pad"

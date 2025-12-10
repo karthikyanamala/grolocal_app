@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, Modal, Alert } from "react-native";
+import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, Modal, Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
+import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
@@ -57,6 +58,10 @@ export default function SeedReturnsScreen() {
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
   const [collectModalVisible, setCollectModalVisible] = useState(false);
   const [selectedReturn, setSelectedReturn] = useState<SeedReturn | null>(null);
+  const [scheduleModalVisible, setScheduleModalVisible] = useState(false);
+  const [scheduleReturn, setScheduleReturn] = useState<SeedReturn | null>(null);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   const { data: seedReturns = [], isLoading, refetch, isRefetching } = useQuery<SeedReturn[]>({
     queryKey: filterStatus === "all" ? ["/api/seed-returns"] : [`/api/seed-returns?status=${filterStatus}`],
@@ -85,6 +90,38 @@ export default function SeedReturnsScreen() {
       Alert.alert("Error", "Failed to update status.");
     },
   });
+
+  const schedulePickupMutation = useMutation({
+    mutationFn: async ({ id, pickupDate }: { id: string; pickupDate: Date }) => {
+      const response = await apiRequest("PUT", `/api/seed-returns/${id}/schedule-pickup`, { 
+        pickupDate: pickupDate.toISOString(),
+      });
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/seed-returns"] });
+      Alert.alert("Pickup Scheduled", "Customer will be notified about the pickup date.");
+      setScheduleModalVisible(false);
+      setScheduleReturn(null);
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to schedule pickup.");
+    },
+  });
+
+  const openScheduleModal = (seedReturn: SeedReturn) => {
+    setScheduleReturn(seedReturn);
+    setSelectedDate(seedReturn.pickupDate ? new Date(seedReturn.pickupDate) : new Date());
+    setScheduleModalVisible(true);
+    if (Platform.OS !== "web") {
+      setShowDatePicker(true);
+    }
+  };
+
+  const handleSchedulePickup = () => {
+    if (!scheduleReturn) return;
+    schedulePickupMutation.mutate({ id: scheduleReturn.id, pickupDate: selectedDate });
+  };
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -148,15 +185,33 @@ export default function SeedReturnsScreen() {
           Requested on {formatDate(item.createdAt)}
         </ThemedText>
 
+        {item.pickupDate ? (
+          <View style={[styles.pickupDateInfo, { backgroundColor: Colors.light.accent + "20" }]}>
+            <Feather name="calendar" size={14} color={Colors.light.accent} />
+            <ThemedText style={[styles.pickupDateText, { color: Colors.light.accent }]}>
+              Pickup scheduled: {new Date(item.pickupDate).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+            </ThemedText>
+          </View>
+        ) : null}
+
         {item.status === "requested" ? (
           <View style={styles.actions}>
+            <Pressable
+              onPress={() => openScheduleModal(item)}
+              style={[styles.actionButton, { backgroundColor: Colors.light.primary }]}
+            >
+              <Feather name="calendar" size={16} color="#FFFFFF" />
+              <ThemedText style={styles.actionButtonText}>
+                {item.pickupDate ? "Reschedule" : "Schedule Pickup"}
+              </ThemedText>
+            </Pressable>
             <Pressable
               onPress={() => updateStatusMutation.mutate({ id: item.id, status: "picked_up" })}
               disabled={updateStatusMutation.isPending}
               style={[styles.actionButton, { backgroundColor: Colors.light.accent }]}
             >
               <Feather name="truck" size={16} color="#FFFFFF" />
-              <ThemedText style={styles.actionButtonText}>Mark Pickup Started</ThemedText>
+              <ThemedText style={styles.actionButtonText}>Start Pickup</ThemedText>
             </Pressable>
           </View>
         ) : null}
@@ -310,6 +365,76 @@ export default function SeedReturnsScreen() {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={scheduleModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setScheduleModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
+            <View style={styles.modalHeader}>
+              <Feather name="calendar" size={32} color={Colors.light.primary} />
+              <ThemedText style={styles.modalTitle}>Schedule Pickup</ThemedText>
+            </View>
+            <ThemedText style={styles.modalSubtitle}>
+              Select a date for seed pickup. The customer will be notified.
+            </ThemedText>
+            
+            {Platform.OS === "web" ? (
+              <View style={styles.webDatePicker}>
+                <input
+                  type="date"
+                  value={selectedDate.toISOString().split('T')[0]}
+                  onChange={(e) => setSelectedDate(new Date(e.target.value))}
+                  min={new Date().toISOString().split('T')[0]}
+                  style={{ fontSize: 16, padding: 12, borderRadius: 8, border: '1px solid #ddd', width: '100%' }}
+                />
+              </View>
+            ) : showDatePicker ? (
+              <DateTimePicker
+                value={selectedDate}
+                mode="date"
+                display="default"
+                minimumDate={new Date()}
+                onChange={(event: DateTimePickerEvent, date?: Date) => {
+                  setShowDatePicker(Platform.OS === "ios");
+                  if (date) setSelectedDate(date);
+                }}
+              />
+            ) : (
+              <Pressable onPress={() => setShowDatePicker(true)} style={[styles.dateButton, { backgroundColor: theme.backgroundSecondary }]}>
+                <Feather name="calendar" size={18} color={theme.text} />
+                <ThemedText>
+                  {selectedDate.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}
+                </ThemedText>
+              </Pressable>
+            )}
+            
+            <View style={styles.modalButtons}>
+              <Pressable
+                onPress={() => setScheduleModalVisible(false)}
+                style={[styles.modalButton, { backgroundColor: theme.backgroundSecondary }]}
+              >
+                <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={handleSchedulePickup}
+                disabled={schedulePickupMutation.isPending}
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: Colors.light.primary, opacity: schedulePickupMutation.isPending ? 0.5 : 1 },
+                ]}
+              >
+                <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>
+                  {schedulePickupMutation.isPending ? "Scheduling..." : "Schedule"}
+                </ThemedText>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ThemedView>
   );
 }
@@ -445,6 +570,30 @@ const styles = StyleSheet.create({
   collectedText: {
     fontSize: 13,
     fontWeight: "600",
+  },
+  pickupDateInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    marginTop: Spacing.sm,
+  },
+  pickupDateText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  webDatePicker: {
+    marginVertical: Spacing.lg,
+  },
+  dateButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    marginVertical: Spacing.lg,
   },
   emptyContainer: {
     flex: 1,

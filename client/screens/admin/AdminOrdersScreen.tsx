@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from "react";
-import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, TextInput, Modal, Alert } from "react-native";
+import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, TextInput, Modal, Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
+import * as Print from "expo-print";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
@@ -177,8 +178,8 @@ export default function AdminOrdersScreen() {
   });
 
   const processMangoMutation = useMutation({
-    mutationFn: async ({ orderId, mangoCount }: { orderId: string; mangoCount: number }) => {
-      const response = await apiRequest("PUT", `/api/orders/${orderId}/process-mangoes`, { mangoCountPerKg: mangoCount });
+    mutationFn: async ({ orderId, totalMangoCount }: { orderId: string; totalMangoCount: number }) => {
+      const response = await apiRequest("PUT", `/api/orders/${orderId}/process-mangoes`, { totalMangoCount });
       return response.json();
     },
     onSuccess: () => {
@@ -186,10 +187,10 @@ export default function AdminOrdersScreen() {
       setProcessMangoModalVisible(false);
       setProcessMangoOrderId(null);
       setMangoCountPerKg("");
-      Alert.alert("Order Confirmed", "Mango count recorded and order confirmed successfully.");
+      Alert.alert("Success", "Seed count updated successfully.");
     },
     onError: () => {
-      Alert.alert("Error", "Failed to process mango count.");
+      Alert.alert("Error", "Failed to update seed count.");
     },
   });
 
@@ -226,11 +227,11 @@ export default function AdminOrdersScreen() {
 
   const handleProcessMango = () => {
     const count = parseInt(mangoCountPerKg, 10);
-    if (!processMangoOrderId || !count || count < 1 || count > 20) {
-      Alert.alert("Invalid Count", "Please enter a valid mango count between 1 and 20.");
+    if (!processMangoOrderId || !count || count < 1) {
+      Alert.alert("Invalid Count", "Please enter a valid seed count (at least 1).");
       return;
     }
-    processMangoMutation.mutate({ orderId: processMangoOrderId, mangoCount: count });
+    processMangoMutation.mutate({ orderId: processMangoOrderId, totalMangoCount: count });
   };
 
   const handleCancelOrder = () => {
@@ -250,6 +251,73 @@ export default function AdminOrdersScreen() {
       hour: "2-digit",
       minute: "2-digit",
     });
+  };
+
+  const printOrders = async (ordersToPrint: Order[]) => {
+    if (ordersToPrint.length === 0) {
+      Alert.alert("No Orders", "No orders to print.");
+      return;
+    }
+
+    const html = `
+      <html>
+        <head>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 20px; }
+            h1 { text-align: center; color: #FF8C42; margin-bottom: 10px; }
+            .print-date { text-align: center; color: #666; margin-bottom: 20px; }
+            .order { border: 1px solid #ddd; padding: 15px; margin-bottom: 15px; page-break-inside: avoid; }
+            .order-header { display: flex; justify-content: space-between; border-bottom: 1px solid #eee; padding-bottom: 10px; margin-bottom: 10px; }
+            .order-id { font-weight: bold; font-size: 16px; }
+            .status { padding: 4px 8px; border-radius: 4px; font-size: 12px; color: white; }
+            .status-pending { background: #FFA726; }
+            .status-confirmed { background: #42A5F5; }
+            .customer { margin: 10px 0; }
+            .address { color: #666; font-size: 14px; }
+            .items { margin: 10px 0; }
+            .item { display: flex; justify-content: space-between; padding: 5px 0; }
+            .total { font-weight: bold; font-size: 16px; text-align: right; margin-top: 10px; border-top: 1px solid #eee; padding-top: 10px; }
+            .seeds { color: #4CAF50; font-size: 14px; margin-top: 5px; }
+          </style>
+        </head>
+        <body>
+          <h1>GroLocal - Order List</h1>
+          <p class="print-date">Printed on ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+          ${ordersToPrint.map(order => `
+            <div class="order">
+              <div class="order-header">
+                <span class="order-id">#${order.id.slice(-8).toUpperCase()}</span>
+                <span class="status status-${order.status}">${STATUS_LABELS[order.status] || order.status}</span>
+              </div>
+              <div class="customer">
+                <strong>${order.user?.name || 'Unknown'}</strong> - ${order.user?.phone || 'N/A'}
+              </div>
+              <div class="address">
+                ${order.address?.society?.name || ''}, Bldg ${order.address?.buildingNumber || ''}, 
+                Floor ${order.address?.floor || ''}, Flat ${order.address?.doorNumber || ''}
+              </div>
+              <div class="items">
+                ${order.items?.map(item => `
+                  <div class="item">
+                    <span>${item.mangoVariety?.name || 'Mango'} - ${item.quantity} kg</span>
+                    <span>Rs. ${(parseFloat(item.pricePerKg) * item.quantity).toFixed(2)}</span>
+                  </div>
+                `).join('') || ''}
+              </div>
+              ${order.totalMangoCount ? `<div class="seeds">Seeds: ${order.totalMangoCount}</div>` : ''}
+              <div class="total">Total: Rs. ${order.totalAmount}</div>
+            </div>
+          `).join('')}
+        </body>
+      </html>
+    `;
+
+    try {
+      await Print.printAsync({ html });
+    } catch (error) {
+      console.error("Print error:", error);
+      Alert.alert("Print Error", "Failed to print orders.");
+    }
   };
 
   const renderStatusButton = (order: Order, status: string) => {
@@ -382,14 +450,16 @@ export default function AdminOrdersScreen() {
               </View>
             ) : null}
 
-            {(order.status === "pending" || order.status === "payment_pending") && !order.totalMangoCount ? (
+            {(order.status === "pending" || order.status === "payment_pending" || order.status === "confirmed") ? (
               <View style={styles.section}>
                 <Pressable
                   onPress={() => openProcessMangoModal(order.id)}
-                  style={[styles.processButton, { backgroundColor: Colors.light.success }]}
+                  style={[styles.processButton, { backgroundColor: order.totalMangoCount ? Colors.light.accent : Colors.light.success }]}
                 >
-                  <Feather name="check-circle" size={18} color="#FFFFFF" />
-                  <ThemedText style={styles.processButtonText}>Process and Confirm Order</ThemedText>
+                  <Feather name={order.totalMangoCount ? "edit" : "check-circle"} size={18} color="#FFFFFF" />
+                  <ThemedText style={styles.processButtonText}>
+                    {order.totalMangoCount ? "Update Seed Count" : "Process and Confirm Order"}
+                  </ThemedText>
                 </Pressable>
               </View>
             ) : null}
@@ -451,8 +521,28 @@ export default function AdminOrdersScreen() {
   return (
     <ThemedView style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + Spacing.lg }]}>
-        <ThemedText style={styles.title}>Order Management</ThemedText>
-        <ThemedText style={styles.subtitle}>{filteredOrders.length} orders</ThemedText>
+        <View style={styles.headerTop}>
+          <View>
+            <ThemedText style={styles.title}>Order Management</ThemedText>
+            <ThemedText style={styles.subtitle}>{filteredOrders.length} orders</ThemedText>
+          </View>
+          <View style={styles.printButtons}>
+            <Pressable
+              onPress={() => printOrders(filteredOrders.filter(o => o.status === "pending" || o.status === "payment_pending"))}
+              style={[styles.printButton, { backgroundColor: STATUS_COLORS.pending }]}
+            >
+              <Feather name="printer" size={14} color="#FFFFFF" />
+              <ThemedText style={styles.printButtonText}>Pending</ThemedText>
+            </Pressable>
+            <Pressable
+              onPress={() => printOrders(filteredOrders.filter(o => o.status === "confirmed"))}
+              style={[styles.printButton, { backgroundColor: STATUS_COLORS.confirmed }]}
+            >
+              <Feather name="printer" size={14} color="#FFFFFF" />
+              <ThemedText style={styles.printButtonText}>Confirmed</ThemedText>
+            </Pressable>
+          </View>
+        </View>
       </View>
 
       <View style={[styles.searchContainer, { backgroundColor: theme.backgroundSecondary }]}>
@@ -665,43 +755,18 @@ export default function AdminOrdersScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
             <View style={styles.modalHeader}>
-              <Feather name="package" size={32} color={Colors.light.success} />
-              <ThemedText style={styles.modalTitle}>Process Mangoes</ThemedText>
+              <Feather name="sun" size={32} color={Colors.light.success} />
+              <ThemedText style={styles.modalTitle}>Update Seed Count</ThemedText>
             </View>
             <ThemedText style={styles.modalSubtitle}>
-              Enter how many mangoes are in 1 kg for this order. This helps track seed returns.
+              Enter the total number of seeds for this entire order. This tracks how many seeds the customer can return.
             </ThemedText>
             <View style={styles.mangoInputContainer}>
-              <ThemedText style={styles.mangoInputLabel}>Mangoes per kg:</ThemedText>
-              <View style={styles.mangoCountPicker}>
-                {[3, 4, 5, 6, 7, 8].map((count) => (
-                  <Pressable
-                    key={count}
-                    onPress={() => setMangoCountPerKg(count.toString())}
-                    style={[
-                      styles.mangoCountOption,
-                      { 
-                        backgroundColor: mangoCountPerKg === count.toString() 
-                          ? Colors.light.success 
-                          : theme.backgroundSecondary 
-                      },
-                    ]}
-                  >
-                    <ThemedText
-                      style={[
-                        styles.mangoCountOptionText,
-                        { color: mangoCountPerKg === count.toString() ? "#FFFFFF" : theme.text },
-                      ]}
-                    >
-                      {count}
-                    </ThemedText>
-                  </Pressable>
-                ))}
-              </View>
+              <ThemedText style={styles.mangoInputLabel}>Total seeds in order:</ThemedText>
               <TextInput
                 value={mangoCountPerKg}
                 onChangeText={setMangoCountPerKg}
-                placeholder="Or type a number (1-20)"
+                placeholder="e.g., 15 seeds for 5kg order"
                 placeholderTextColor={theme.textSecondary}
                 keyboardType="number-pad"
                 style={[
@@ -713,12 +778,7 @@ export default function AdminOrdersScreen() {
             {mangoCountPerKg ? (
               <View style={[styles.previewBox, { backgroundColor: Colors.light.primary + "20" }]}>
                 <ThemedText style={styles.previewText}>
-                  Total order: {(() => {
-                    const order = orders.find(o => o.id === processMangoOrderId);
-                    const totalKg = order?.items?.reduce((sum, item) => sum + item.quantity, 0) || 0;
-                    const count = parseInt(mangoCountPerKg, 10) || 0;
-                    return `${totalKg} kg = ${totalKg * count} mangoes`;
-                  })()}
+                  {parseInt(mangoCountPerKg, 10) || 0} seeds can be returned for 20% discount
                 </ThemedText>
               </View>
             ) : null}
@@ -741,7 +801,7 @@ export default function AdminOrdersScreen() {
                 ]}
               >
                 <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>
-                  {processMangoMutation.isPending ? "Processing..." : "Confirm Order"}
+                  {processMangoMutation.isPending ? "Saving..." : "Save"}
                 </ThemedText>
               </Pressable>
             </View>
@@ -768,6 +828,28 @@ const styles = StyleSheet.create({
     fontSize: 14,
     opacity: 0.6,
     marginTop: Spacing.xs,
+  },
+  headerTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  printButtons: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  printButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: BorderRadius.sm,
+    gap: 4,
+  },
+  printButtonText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#FFFFFF",
   },
   filters: {
     marginBottom: Spacing.md,

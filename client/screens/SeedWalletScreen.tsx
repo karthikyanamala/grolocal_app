@@ -177,6 +177,20 @@ export default function SeedWalletScreen() {
                 </ThemedText>
               </View>
 
+              <Pressable 
+                style={[styles.seedReturnsButton, { backgroundColor: theme.cardBackground }]}
+                onPress={() => navigation.navigate("MySeedReturns")}
+              >
+                <View style={[styles.seedReturnsIcon, { backgroundColor: Colors.light.primary + "20" }]}>
+                  <Feather name="package" size={20} color={Colors.light.primary} />
+                </View>
+                <View style={styles.seedReturnsContent}>
+                  <ThemedText style={styles.seedReturnsTitle}>My Seed Returns</ThemedText>
+                  <ThemedText style={styles.seedReturnsSubtitle}>View pickup schedule and status</ThemedText>
+                </View>
+                <Feather name="chevron-right" size={20} color={theme.textSecondary} />
+              </Pressable>
+
               {transactions.length > 0 ? (
                 <ThemedText style={styles.sectionTitle}>Transaction History</ThemedText>
               ) : null}
@@ -312,6 +326,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     opacity: 0.8,
     lineHeight: 20,
+  },
+  seedReturnsButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    marginBottom: Spacing.lg,
+    ...Shadows.card,
+  },
+  seedReturnsIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: Spacing.md,
+  },
+  seedReturnsContent: {
+    flex: 1,
+  },
+  seedReturnsTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  seedReturnsSubtitle: {
+    fontSize: 13,
+    opacity: 0.6,
+    marginTop: 2,
   },
   sectionTitle: {
     fontSize: 18,

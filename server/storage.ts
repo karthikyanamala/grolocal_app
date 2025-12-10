@@ -266,8 +266,8 @@ export class DatabaseStorage implements IStorage {
     await db.update(pushTokens).set({ isActive: false }).where(eq(pushTokens.token, token));
   }
 
-  async updateOrderMangoCount(orderId: string, mangoCountPerKg: number, totalQuantity: number): Promise<Order | undefined> {
-    const totalMangoCount = mangoCountPerKg * totalQuantity;
+  async updateOrderMangoCount(orderId: string, mangoCountPerKg: number, totalQuantity: number, directTotalMangoCount?: number): Promise<Order | undefined> {
+    const totalMangoCount = directTotalMangoCount || (mangoCountPerKg * totalQuantity);
     const [updated] = await db.update(orders).set({ 
       mangoCountPerKg, 
       totalMangoCount,
@@ -346,6 +346,14 @@ export class DatabaseStorage implements IStorage {
     }
     
     const [updated] = await db.update(seedReturns).set(updateData).where(eq(seedReturns.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async updateSeedReturnPickupDate(id: string, pickupDate: Date): Promise<SeedReturn | undefined> {
+    const [updated] = await db.update(seedReturns).set({ 
+      pickupDate, 
+      updatedAt: new Date() 
+    }).where(eq(seedReturns.id, id)).returning();
     return updated || undefined;
   }
 

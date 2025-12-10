@@ -143,3 +143,49 @@ export async function sendOrderCancelledNotification(
     console.error("Error sending order cancelled notification:", error);
   }
 }
+
+export async function sendSeedReturnNotification(
+  userId: string,
+  orderId: string,
+  message: string
+): Promise<void> {
+  try {
+    const tokens = await storage.getPushTokens(userId);
+    
+    if (tokens.length === 0) {
+      console.log(`No push tokens found for user ${userId}`);
+      return;
+    }
+
+    const shortId = orderId.slice(0, 8).toUpperCase();
+    
+    const messages: ExpoPushMessage[] = tokens
+      .filter((token) => Expo.isExpoPushToken(token.token))
+      .map((token) => ({
+        to: token.token,
+        sound: "default" as const,
+        title: "Seed Return Update",
+        body: `Order #${shortId}: ${message}`,
+        data: { orderId, type: "seed_return" },
+      }));
+
+    if (messages.length === 0) {
+      console.log("No valid Expo push tokens found");
+      return;
+    }
+
+    const chunks = expo.chunkPushNotifications(messages);
+
+    for (const chunk of chunks) {
+      try {
+        await expo.sendPushNotificationsAsync(chunk);
+      } catch (error) {
+        console.error("Error sending seed return notification chunk:", error);
+      }
+    }
+
+    console.log(`Sent seed return notifications for order ${orderId}`);
+  } catch (error) {
+    console.error("Error sending seed return notification:", error);
+  }
+}
