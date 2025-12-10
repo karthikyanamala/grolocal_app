@@ -16,6 +16,7 @@ interface AuthContextType {
   sendOtp: (phone: string) => Promise<boolean>;
   verifyOtp: (phone: string, otp: string) => Promise<boolean>;
   updateProfile: (name: string) => Promise<boolean>;
+  toggleAdmin: () => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
@@ -85,6 +86,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const toggleAdmin = async (): Promise<boolean> => {
+    if (!user) return false;
+    try {
+      const response = await apiRequest("PUT", `/api/user/${user.id}`, { isAdmin: !user.isAdmin });
+      const updatedUser = await response.json();
+      setUser(updatedUser);
+      await AsyncStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updatedUser));
+      return true;
+    } catch (error) {
+      console.error("Toggle admin error:", error);
+      return false;
+    }
+  };
+
   const logout = async () => {
     await AsyncStorage.removeItem(USER_STORAGE_KEY);
     setUser(null);
@@ -99,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sendOtp,
         verifyOtp,
         updateProfile,
+        toggleAdmin,
         logout,
       }}
     >

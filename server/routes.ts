@@ -1,6 +1,13 @@
 import type { Express } from "express";
 import { createServer, type Server } from "node:http";
 import { storage } from "./storage";
+import Razorpay from "razorpay";
+import crypto from "crypto";
+
+const razorpay = new Razorpay({
+  key_id: process.env.RAZORPAY_KEY_ID || "",
+  key_secret: process.env.RAZORPAY_KEY_SECRET || "",
+});
 
 function generateOtp(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -66,8 +73,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.put("/api/user/:id", async (req, res) => {
     try {
-      const { name } = req.body;
-      const user = await storage.updateUser(req.params.id, { name });
+      const { name, isAdmin } = req.body;
+      const updateData: { name?: string; isAdmin?: boolean } = {};
+      if (name !== undefined) updateData.name = name;
+      if (isAdmin !== undefined) updateData.isAdmin = isAdmin;
+      
+      const user = await storage.updateUser(req.params.id, updateData);
       if (!user) {
         return res.status(404).json({ error: "User not found" });
       }
@@ -183,8 +194,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (status) filters.status = status as string;
       
       const ordersList = await storage.getAllOrders(filters);
-      res.json(ordersList);
+      
+      const ordersWithDetails = await Promise.all(
+        ordersList.map(async (order) => {
+          const user = await storage.getUser(order.userId);
+          const address = await storage.getAddress(order.addressId);
+          const society = address ? await storage.getSociety(address.societyId) : null;
+          const items = await storage.getOrderItems(order.id);
+          
+          const itemsWithMango = await Promise.all(
+            items.map(async (item) => {
+              const mango = await storage.getMangoVariety(item.mangoVarietyId);
+              return { ...item, mangoVariety: mango };
+            })
+          );
+          
+          return {
+            ...order,
+            user: user ? { name: user.name, phone: user.phone } : null,
+            address: address ? { ...address, society } : null,
+            items: itemsWithMango,
+          };
+        })
+      );
+      
+      res.json(ordersWithDetails);
     } catch (error) {
+      console.error("Failed to get orders:", error);
       res.status(500).json({ error: "Failed to get orders" });
     }
   });
@@ -226,6 +262,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!order) {
         return res.status(404).json({ error: "Order not found" });
       }
+      
+      const { sendOrderStatusNotification } = await import("./notifications");
+      sendOrderStatusNotification(order.userId, order.id, status).catch(console.error);
+      
       res.json(order);
     } catch (error) {
       res.status(500).json({ error: "Failed to update order status" });
@@ -242,6 +282,232 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(order);
     } catch (error) {
       res.status(500).json({ error: "Failed to update payment" });
+    }
+  });
+
+  app.post("/api/razorpay/create-order", async (req, res) => {
+    try {
+      const { amount, orderId } = req.body;
+      if (!amount || amount <= 0) {
+        return res.status(400).json({ error: "Invalid amount" });
+      }
+
+      const options = {
+        amount: Math.round(amount * 100),
+        currency: "INR",
+        receipt: orderId || `receipt_${Date.now()}`,
+        notes: {
+          orderId: orderId || "",
+        },
+      };
+
+      const razorpayOrder = await razorpay.orders.create(options);
+      res.json({
+        id: razorpayOrder.id,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        keyId: process.env.RAZORPAY_KEY_ID,
+      });
+    } catch (error) {
+      console.error("Razorpay order creation error:", error);
+      res.status(500).json({ error: "Failed to create Razorpay order" });
+    }
+  });
+
+  app.post("/api/razorpay/verify-payment", async (req, res) => {
+    try {
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature, orderId } = req.body;
+
+      const body = razorpay_order_id + "|" + razorpay_payment_id;
+      const expectedSignature = crypto
+        .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || "")
+        .update(body.toString())
+        .digest("hex");
+
+      const isAuthentic = expectedSignature === razorpay_signature;
+
+      if (isAuthentic) {
+        if (orderId) {
+          await storage.updateOrderPayment(orderId, razorpay_order_id, razorpay_payment_id);
+          await storage.updateOrderStatus(orderId, "confirmed");
+        }
+        res.json({ success: true, message: "Payment verified successfully" });
+      } else {
+        res.status(400).json({ success: false, error: "Payment verification failed" });
+      }
+    } catch (error) {
+      console.error("Payment verification error:", error);
+      res.status(500).json({ error: "Failed to verify payment" });
+    }
+  });
+
+  app.get("/api/razorpay/key", (_req, res) => {
+    res.json({ keyId: process.env.RAZORPAY_KEY_ID });
+  });
+
+  app.get("/razorpay-checkout", (req, res) => {
+    const { orderId, amount, keyId, appOrderId, phone, name } = req.query;
+    
+    const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GroLocal Payment</title>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #FFB800 0%, #FF8C42 100%);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .container {
+      background: white;
+      border-radius: 16px;
+      padding: 32px;
+      max-width: 400px;
+      width: 100%;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+      text-align: center;
+    }
+    .logo { font-size: 28px; font-weight: 700; color: #FF8C42; margin-bottom: 8px; }
+    .subtitle { color: #666; font-size: 14px; margin-bottom: 24px; }
+    .amount { font-size: 36px; font-weight: 700; color: #333; margin-bottom: 8px; }
+    .amount-label { color: #888; font-size: 12px; margin-bottom: 24px; }
+    .pay-btn {
+      width: 100%;
+      padding: 16px;
+      background: #FF8C42;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .pay-btn:hover { background: #e67a35; }
+    .pay-btn:disabled { background: #ccc; cursor: not-allowed; }
+    .status { margin-top: 16px; font-size: 14px; }
+    .success { color: #4CAF50; }
+    .error { color: #f44336; }
+    .spinner {
+      border: 3px solid #f3f3f3;
+      border-top: 3px solid #FF8C42;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      animation: spin 1s linear infinite;
+      display: inline-block;
+      margin-right: 8px;
+    }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo">GroLocal</div>
+    <div class="subtitle">Premium Mangoes - Direct from Farmers</div>
+    <div class="amount">Rs. ${(Number(amount) / 100).toFixed(2)}</div>
+    <div class="amount-label">Total Amount</div>
+    <button class="pay-btn" id="payBtn" onclick="openRazorpay()">
+      Pay Securely
+    </button>
+    <div class="status" id="status"></div>
+  </div>
+
+  <script>
+    const options = {
+      key: "${keyId}",
+      amount: "${amount}",
+      currency: "INR",
+      name: "GroLocal",
+      description: "Premium Mangoes Order",
+      order_id: "${orderId}",
+      handler: async function(response) {
+        document.getElementById('payBtn').disabled = true;
+        document.getElementById('status').innerHTML = '<span class="spinner"></span>Verifying payment...';
+        
+        try {
+          const verifyRes = await fetch('/api/razorpay/verify-payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              orderId: "${appOrderId}"
+            })
+          });
+          
+          const result = await verifyRes.json();
+          if (result.success) {
+            document.getElementById('status').innerHTML = '<span class="success">Payment successful! You can close this window.</span>';
+          } else {
+            document.getElementById('status').innerHTML = '<span class="error">Payment verification failed. Please contact support.</span>';
+          }
+        } catch (e) {
+          document.getElementById('status').innerHTML = '<span class="error">Error verifying payment. Please check your orders.</span>';
+        }
+      },
+      prefill: {
+        contact: "${phone || ''}",
+        name: "${decodeURIComponent(String(name || ''))}"
+      },
+      theme: { color: "#FF8C42" },
+      modal: {
+        ondismiss: function() {
+          document.getElementById('status').innerHTML = '<span class="error">Payment cancelled. You can try again.</span>';
+        }
+      }
+    };
+
+    function openRazorpay() {
+      const rzp = new Razorpay(options);
+      rzp.open();
+    }
+
+    // Auto-open Razorpay on page load
+    window.onload = function() {
+      setTimeout(openRazorpay, 500);
+    };
+  </script>
+</body>
+</html>
+    `;
+    
+    res.setHeader("Content-Type", "text/html");
+    res.send(html);
+  });
+
+  app.post("/api/push-tokens", async (req, res) => {
+    try {
+      const { userId, token, platform } = req.body;
+      if (!userId || !token || !platform) {
+        return res.status(400).json({ error: "Missing required fields" });
+      }
+      
+      const pushToken = await storage.registerPushToken({ userId, token, platform });
+      res.json(pushToken);
+    } catch (error) {
+      console.error("Register push token error:", error);
+      res.status(500).json({ error: "Failed to register push token" });
+    }
+  });
+
+  app.delete("/api/push-tokens/:token", async (req, res) => {
+    try {
+      await storage.deactivatePushToken(req.params.token);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to deactivate push token" });
     }
   });
 

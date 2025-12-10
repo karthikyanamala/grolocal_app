@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { View, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert } from "react-native";
+import { View, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
+import * as WebBrowser from "expo-web-browser";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
@@ -13,7 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
-import { apiRequest } from "@/lib/query-client";
+import { apiRequest, getApiUrl } from "@/lib/query-client";
 
 interface Address {
   id: string;
@@ -25,6 +26,8 @@ interface Address {
   isDefault: boolean | null;
 }
 
+type PaymentMethod = "cod" | "razorpay";
+
 export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
@@ -35,6 +38,8 @@ export default function CheckoutScreen() {
   const queryClient = useQueryClient();
 
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("razorpay");
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
   const { data: addresses = [], isLoading: addressesLoading } = useQuery<Address[]>({
     queryKey: ["/api/addresses", user?.id],
@@ -64,25 +69,161 @@ export default function CheckoutScreen() {
 
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
 
+  const handleRazorpayPayment = async () => {
+    if (!selectedAddress) {
+      Alert.alert("Address Required", "Please add a delivery address first.");
+      return;
+    }
+
+    setIsProcessingPayment(true);
+
+    try {
+      const orderItems = items.map((item) => ({
+        mangoVarietyId: item.id,
+        quantity: item.quantity,
+        pricePerKg: item.pricePerKg,
+      }));
+
+      const orderResponse = await apiRequest("POST", "/api/orders", {
+        userId: user?.id,
+        addressId: selectedAddress.id,
+        totalAmount: grandTotal.toFixed(2),
+        deliveryFee: deliveryFee.toFixed(2),
+        items: orderItems,
+      });
+      const order = await orderResponse.json();
+
+      const razorpayResponse = await apiRequest("POST", "/api/razorpay/create-order", {
+        amount: grandTotal,
+        orderId: order.id,
+      });
+      const razorpayOrder = await razorpayResponse.json();
+
+      if (Platform.OS === "web") {
+        await openRazorpayWeb(razorpayOrder, order.id);
+      } else {
+        await openRazorpayMobile(razorpayOrder, order.id);
+      }
+    } catch (error) {
+      console.error("Payment error:", error);
+      Alert.alert("Payment Error", "Failed to initiate payment. Please try again.");
+      setIsProcessingPayment(false);
+    }
+  };
+
+  const openRazorpayWeb = async (razorpayOrder: any, orderId: string) => {
+    const options = {
+      key: razorpayOrder.keyId,
+      amount: razorpayOrder.amount,
+      currency: razorpayOrder.currency,
+      name: "GroLocal",
+      description: "Premium Mangoes Order",
+      order_id: razorpayOrder.id,
+      handler: async (response: any) => {
+        try {
+          const verifyResponse = await apiRequest("POST", "/api/razorpay/verify-payment", {
+            razorpay_order_id: response.razorpay_order_id,
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_signature: response.razorpay_signature,
+            orderId: orderId,
+          });
+          const result = await verifyResponse.json();
+          
+          if (result.success) {
+            clearCart();
+            queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+            navigation.reset({
+              index: 0,
+              routes: [{ name: "Main" }, { name: "OrderConfirmation", params: { orderId } }],
+            });
+          } else {
+            Alert.alert("Payment Failed", "Payment verification failed. Please contact support.");
+          }
+        } catch (error) {
+          Alert.alert("Error", "Payment verification failed.");
+        }
+        setIsProcessingPayment(false);
+      },
+      prefill: {
+        contact: user?.phone || "",
+        name: user?.name || "",
+      },
+      theme: {
+        color: Colors.light.accent,
+      },
+      modal: {
+        ondismiss: () => {
+          setIsProcessingPayment(false);
+        },
+      },
+    };
+
+    if (typeof window !== "undefined" && (window as any).Razorpay) {
+      const rzp = new (window as any).Razorpay(options);
+      rzp.open();
+    } else {
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => {
+        const rzp = new (window as any).Razorpay(options);
+        rzp.open();
+      };
+      document.body.appendChild(script);
+    }
+  };
+
+  const openRazorpayMobile = async (razorpayOrder: any, orderId: string) => {
+    const baseUrl = getApiUrl();
+    const paymentUrl = `${baseUrl}/razorpay-checkout?orderId=${razorpayOrder.id}&amount=${razorpayOrder.amount}&keyId=${razorpayOrder.keyId}&appOrderId=${orderId}&phone=${user?.phone || ""}&name=${encodeURIComponent(user?.name || "")}`;
+    
+    const result = await WebBrowser.openBrowserAsync(paymentUrl, {
+      dismissButtonStyle: "cancel",
+      showTitle: true,
+      enableBarCollapsing: true,
+    });
+
+    if (result.type === "cancel" || result.type === "dismiss") {
+      Alert.alert(
+        "Payment Status",
+        "Please check your orders to see if the payment was successful.",
+        [
+          {
+            text: "Check Orders",
+            onPress: () => {
+              queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+              navigation.navigate("Main");
+            },
+          },
+          { text: "Try Again", style: "cancel" },
+        ]
+      );
+    }
+    setIsProcessingPayment(false);
+  };
+
   const handlePlaceOrder = () => {
     if (!selectedAddress) {
       Alert.alert("Address Required", "Please add a delivery address first.");
       return;
     }
 
-    const orderItems = items.map((item) => ({
-      mangoVarietyId: item.id,
-      quantity: item.quantity,
-      pricePerKg: item.pricePerKg,
-    }));
+    if (paymentMethod === "razorpay") {
+      handleRazorpayPayment();
+    } else {
+      const orderItems = items.map((item) => ({
+        mangoVarietyId: item.id,
+        quantity: item.quantity,
+        pricePerKg: item.pricePerKg,
+      }));
 
-    createOrderMutation.mutate({
-      userId: user?.id,
-      addressId: selectedAddress.id,
-      totalAmount: grandTotal.toFixed(2),
-      deliveryFee: deliveryFee.toFixed(2),
-      items: orderItems,
-    });
+      createOrderMutation.mutate({
+        userId: user?.id,
+        addressId: selectedAddress.id,
+        totalAmount: grandTotal.toFixed(2),
+        deliveryFee: deliveryFee.toFixed(2),
+        items: orderItems,
+      });
+    }
   };
 
   if (addressesLoading) {
@@ -92,6 +233,8 @@ export default function CheckoutScreen() {
       </ThemedView>
     );
   }
+
+  const isLoading = createOrderMutation.isPending || isProcessingPayment;
 
   return (
     <ThemedView style={styles.container}>
@@ -182,16 +325,49 @@ export default function CheckoutScreen() {
 
         <View style={styles.section}>
           <ThemedText style={styles.sectionTitle}>Payment Method</ThemedText>
-          <View style={[styles.paymentCard, { backgroundColor: theme.cardBackground }]}>
+          
+          <Pressable
+            onPress={() => setPaymentMethod("razorpay")}
+            style={({ pressed }) => [
+              styles.paymentCard,
+              { backgroundColor: theme.cardBackground, opacity: pressed ? 0.9 : 1 },
+              paymentMethod === "razorpay" && styles.selectedPayment,
+            ]}
+          >
+            <View style={styles.radioOuter}>
+              {paymentMethod === "razorpay" ? <View style={styles.radioInner} /> : null}
+            </View>
             <View style={styles.paymentInfo}>
               <Feather name="credit-card" size={24} color={Colors.light.accent} />
-              <ThemedText style={styles.paymentText}>Cash on Delivery</ThemedText>
+              <View style={styles.paymentTextContainer}>
+                <ThemedText style={styles.paymentText}>Pay Online</ThemedText>
+                <ThemedText style={styles.paymentSubtext}>UPI, Cards, Net Banking</ThemedText>
+              </View>
             </View>
-            <Feather name="check-circle" size={20} color={Colors.light.success} />
-          </View>
-          <ThemedText style={styles.paymentNote}>
-            Online payment with Razorpay coming soon!
-          </ThemedText>
+            <View style={styles.razorpayBadge}>
+              <ThemedText style={styles.razorpayBadgeText}>Razorpay</ThemedText>
+            </View>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setPaymentMethod("cod")}
+            style={({ pressed }) => [
+              styles.paymentCard,
+              { backgroundColor: theme.cardBackground, opacity: pressed ? 0.9 : 1, marginTop: Spacing.sm },
+              paymentMethod === "cod" && styles.selectedPayment,
+            ]}
+          >
+            <View style={styles.radioOuter}>
+              {paymentMethod === "cod" ? <View style={styles.radioInner} /> : null}
+            </View>
+            <View style={styles.paymentInfo}>
+              <Feather name="dollar-sign" size={24} color={Colors.light.success} />
+              <View style={styles.paymentTextContainer}>
+                <ThemedText style={styles.paymentText}>Cash on Delivery</ThemedText>
+                <ThemedText style={styles.paymentSubtext}>Pay when you receive</ThemedText>
+              </View>
+            </View>
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -202,18 +378,20 @@ export default function CheckoutScreen() {
         </View>
         <Pressable
           onPress={handlePlaceOrder}
-          disabled={createOrderMutation.isPending || addresses.length === 0}
+          disabled={isLoading || addresses.length === 0}
           style={({ pressed }) => [
             styles.placeOrderButton,
             { opacity: pressed ? 0.8 : 1 },
-            (createOrderMutation.isPending || addresses.length === 0) && styles.buttonDisabled,
+            (isLoading || addresses.length === 0) && styles.buttonDisabled,
           ]}
         >
-          {createOrderMutation.isPending ? (
+          {isLoading ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <>
-              <ThemedText style={styles.placeOrderText}>Place Order</ThemedText>
+              <ThemedText style={styles.placeOrderText}>
+                {paymentMethod === "razorpay" ? "Pay Now" : "Place Order"}
+              </ThemedText>
               <Feather name="arrow-right" size={20} color="#FFFFFF" />
             </>
           )}
@@ -373,25 +551,42 @@ const styles = StyleSheet.create({
   paymentCard: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     padding: Spacing.lg,
     borderRadius: BorderRadius.md,
+    borderWidth: 2,
+    borderColor: "transparent",
     ...Shadows.card,
+  },
+  selectedPayment: {
+    borderColor: Colors.light.accent,
   },
   paymentInfo: {
     flexDirection: "row",
     alignItems: "center",
+    flex: 1,
+  },
+  paymentTextContainer: {
+    marginLeft: Spacing.md,
   },
   paymentText: {
     fontSize: 16,
     fontWeight: "500",
-    marginLeft: Spacing.md,
   },
-  paymentNote: {
-    fontSize: 13,
+  paymentSubtext: {
+    fontSize: 12,
     opacity: 0.6,
-    marginTop: Spacing.sm,
-    textAlign: "center",
+    marginTop: 2,
+  },
+  razorpayBadge: {
+    backgroundColor: "#072654",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.xs,
+  },
+  razorpayBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "600",
   },
   bottomBar: {
     position: "absolute",

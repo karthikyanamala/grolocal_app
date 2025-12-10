@@ -1,5 +1,5 @@
 import React from "react";
-import { View, StyleSheet, Pressable, Alert, Image } from "react-native";
+import { View, StyleSheet, Pressable, Alert, Image, Switch, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useNavigation } from "@react-navigation/native";
@@ -9,6 +9,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
 import { useAuth } from "@/contexts/AuthContext";
+import { useNotifications } from "@/hooks/useNotifications";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
 import KeyboardAwareScrollViewCompat from "@/components/KeyboardAwareScrollViewCompat";
@@ -46,7 +47,8 @@ export default function ProfileScreen() {
   const tabBarHeight = useBottomTabBarHeight();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { theme } = useTheme();
-  const { user, logout } = useAuth();
+  const { user, logout, toggleAdmin } = useAuth();
+  const { enabled: notificationsEnabled, loading: notificationsLoading, toggleNotifications } = useNotifications(user?.id);
 
   const handleLogout = () => {
     Alert.alert(
@@ -93,6 +95,49 @@ export default function ProfileScreen() {
             title="Order History"
             onPress={() => {}}
           />
+        </View>
+
+        <View style={styles.section}>
+          <ThemedText style={styles.sectionTitle}>Settings</ThemedText>
+          <View style={[styles.menuItem, { backgroundColor: theme.cardBackground }]}>
+            <View style={styles.menuItemLeft}>
+              <Feather name="bell" size={20} color={Colors.light.accent} />
+              <View style={styles.notificationTextContainer}>
+                <ThemedText style={styles.menuItemText}>Push Notifications</ThemedText>
+                <ThemedText style={styles.notificationSubtext}>
+                  {Platform.OS === "web" ? "Not available on web" : "Order updates & offers"}
+                </ThemedText>
+              </View>
+            </View>
+            <Switch
+              value={notificationsEnabled}
+              onValueChange={toggleNotifications}
+              disabled={notificationsLoading || Platform.OS === "web"}
+              trackColor={{ false: Colors.light.border, true: Colors.light.primary }}
+              thumbColor={notificationsEnabled ? Colors.light.accent : "#f4f3f4"}
+            />
+          </View>
+          {__DEV__ ? (
+            <View style={[styles.menuItem, { backgroundColor: theme.cardBackground }]}>
+              <View style={styles.menuItemLeft}>
+                <Feather name="shield" size={20} color={Colors.light.warning} />
+                <View style={styles.notificationTextContainer}>
+                  <ThemedText style={styles.menuItemText}>
+                    {user?.isAdmin ? "Disable Admin Mode" : "Enable Admin Mode"}
+                  </ThemedText>
+                  <ThemedText style={[styles.notificationSubtext, { color: Colors.light.warning }]}>
+                    Dev mode only - not for production
+                  </ThemedText>
+                </View>
+              </View>
+              <Switch
+                value={user?.isAdmin || false}
+                onValueChange={toggleAdmin}
+                trackColor={{ false: Colors.light.border, true: Colors.light.warning }}
+                thumbColor={user?.isAdmin ? Colors.light.accent : "#f4f3f4"}
+              />
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.section}>
@@ -198,6 +243,14 @@ const styles = StyleSheet.create({
   menuItemText: {
     fontSize: 16,
     marginLeft: Spacing.md,
+  },
+  notificationTextContainer: {
+    marginLeft: Spacing.md,
+  },
+  notificationSubtext: {
+    fontSize: 12,
+    opacity: 0.6,
+    marginTop: 2,
   },
   footer: {
     alignItems: "center",

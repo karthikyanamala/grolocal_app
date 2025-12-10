@@ -1,7 +1,7 @@
 import {
-  users, societies, addresses, mangoVarieties, orders, orderItems, otpVerifications,
-  type User, type Society, type Address, type MangoVariety, type Order, type OrderItem,
-  type InsertUser, type InsertSociety, type InsertAddress, type InsertMangoVariety, type InsertOrder, type InsertOrderItem
+  users, societies, addresses, mangoVarieties, orders, orderItems, otpVerifications, pushTokens,
+  type User, type Society, type Address, type MangoVariety, type Order, type OrderItem, type PushToken,
+  type InsertUser, type InsertSociety, type InsertAddress, type InsertMangoVariety, type InsertOrder, type InsertOrderItem, type InsertPushToken
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -38,6 +38,10 @@ export interface IStorage {
   
   createOtp(phone: string, otp: string, expiresAt: Date): Promise<void>;
   verifyOtp(phone: string, otp: string): Promise<boolean>;
+  
+  getPushTokens(userId: string): Promise<PushToken[]>;
+  registerPushToken(token: InsertPushToken): Promise<PushToken>;
+  deactivatePushToken(token: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -179,6 +183,30 @@ export class DatabaseStorage implements IStorage {
       return true;
     }
     return false;
+  }
+
+  async getPushTokens(userId: string): Promise<PushToken[]> {
+    return db.select().from(pushTokens)
+      .where(and(eq(pushTokens.userId, userId), eq(pushTokens.isActive, true)));
+  }
+
+  async registerPushToken(tokenData: InsertPushToken): Promise<PushToken> {
+    const existing = await db.select().from(pushTokens).where(eq(pushTokens.token, tokenData.token));
+    
+    if (existing.length > 0) {
+      const [updated] = await db.update(pushTokens)
+        .set({ userId: tokenData.userId, isActive: true, lastUsedAt: new Date() })
+        .where(eq(pushTokens.token, tokenData.token))
+        .returning();
+      return updated;
+    }
+    
+    const [created] = await db.insert(pushTokens).values(tokenData).returning();
+    return created;
+  }
+
+  async deactivatePushToken(token: string): Promise<void> {
+    await db.update(pushTokens).set({ isActive: false }).where(eq(pushTokens.token, token));
   }
 }
 

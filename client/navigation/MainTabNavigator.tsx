@@ -6,8 +6,10 @@ import { Platform, StyleSheet, View, Text, Pressable } from "react-native";
 import HomeScreen from "@/screens/HomeScreen";
 import OrdersScreen from "@/screens/OrdersScreen";
 import ProfileScreen from "@/screens/ProfileScreen";
+import AdminOrdersScreen from "@/screens/admin/AdminOrdersScreen";
 import { useTheme } from "@/hooks/useTheme";
 import { useCart } from "@/contexts/CartContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { Colors, Spacing, BorderRadius, Shadows, Typography } from "@/constants/theme";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -18,6 +20,7 @@ export type MainTabParamList = {
   HomeTab: undefined;
   OrdersTab: undefined;
   ProfileTab: undefined;
+  AdminTab: undefined;
 };
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -47,6 +50,8 @@ function CartFAB() {
 
 export default function MainTabNavigator() {
   const { theme, isDark } = useTheme();
+  const { user } = useAuth();
+  const isAdmin = user?.isAdmin === true;
 
   return (
     <>
@@ -105,6 +110,18 @@ export default function MainTabNavigator() {
             ),
           }}
         />
+        {isAdmin ? (
+          <Tab.Screen
+            name="AdminTab"
+            component={AdminOrdersScreen}
+            options={{
+              title: "Admin",
+              tabBarIcon: ({ color, size }) => (
+                <Feather name="settings" size={size} color={color} />
+              ),
+            }}
+          />
+        ) : null}
       </Tab.Navigator>
       <CartFAB />
     </>

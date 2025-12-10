@@ -1,8 +1,10 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import MainTabNavigator from "@/navigation/MainTabNavigator";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
 import { useAuth } from "@/contexts/AuthContext";
+import OnboardingScreen from "@/screens/OnboardingScreen";
 import PhoneInputScreen from "@/screens/auth/PhoneInputScreen";
 import OtpVerificationScreen from "@/screens/auth/OtpVerificationScreen";
 import NameInputScreen from "@/screens/auth/NameInputScreen";
@@ -15,7 +17,10 @@ import SocietySelectionScreen from "@/screens/SocietySelectionScreen";
 import AddressFormScreen from "@/screens/AddressFormScreen";
 import ManageAddressesScreen from "@/screens/ManageAddressesScreen";
 
+const ONBOARDING_COMPLETE_KEY = "@grolocal_onboarding_complete";
+
 export type RootStackParamList = {
+  Onboarding: undefined;
   PhoneInput: undefined;
   OtpVerification: { phone: string };
   NameInput: undefined;
@@ -35,9 +40,36 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export default function RootStackNavigator() {
   const screenOptions = useScreenOptions();
   const { isAuthenticated, isLoading, user } = useAuth();
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
 
-  if (isLoading) {
+  useEffect(() => {
+    checkOnboardingStatus();
+  }, []);
+
+  const checkOnboardingStatus = async () => {
+    try {
+      const value = await AsyncStorage.getItem(ONBOARDING_COMPLETE_KEY);
+      setHasSeenOnboarding(value === "true");
+    } catch {
+      setHasSeenOnboarding(false);
+    }
+  };
+
+  const handleOnboardingComplete = async () => {
+    try {
+      await AsyncStorage.setItem(ONBOARDING_COMPLETE_KEY, "true");
+      setHasSeenOnboarding(true);
+    } catch (error) {
+      console.error("Error saving onboarding status:", error);
+    }
+  };
+
+  if (isLoading || hasSeenOnboarding === null) {
     return null;
+  }
+
+  if (!hasSeenOnboarding) {
+    return <OnboardingScreen onComplete={handleOnboardingComplete} />;
   }
 
   return (
