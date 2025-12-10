@@ -8,6 +8,11 @@
     "scheme": "grolocal",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "extra": {
+      "eas": {
+        "projectId": "grolocal-app"
+      }
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.grolocal.app"

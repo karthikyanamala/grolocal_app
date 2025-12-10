@@ -16,6 +16,7 @@ import OrderDetailScreen from "@/screens/OrderDetailScreen";
 import SocietySelectionScreen from "@/screens/SocietySelectionScreen";
 import AddressFormScreen from "@/screens/AddressFormScreen";
 import ManageAddressesScreen from "@/screens/ManageAddressesScreen";
+import RazorpayCheckoutScreen from "@/screens/RazorpayCheckoutScreen";
 
 const ONBOARDING_COMPLETE_KEY = "@grolocal_onboarding_complete";
 
@@ -28,6 +29,7 @@ export type RootStackParamList = {
   MangoDetail: { mangoId: string };
   Cart: undefined;
   Checkout: undefined;
+  RazorpayCheckout: { razorpayOrderId: string; amount: string; keyId: string; appOrderId: string };
   SocietySelection: undefined;
   AddressForm: { societyId: string; societyName: string };
   ManageAddresses: undefined;
@@ -114,6 +116,11 @@ export default function RootStackNavigator() {
             name="Checkout"
             component={CheckoutScreen}
             options={{ headerTitle: "Checkout" }}
+          />
+          <Stack.Screen
+            name="RazorpayCheckout"
+            component={RazorpayCheckoutScreen}
+            options={{ headerShown: false }}
           />
           <Stack.Screen
             name="SocietySelection"

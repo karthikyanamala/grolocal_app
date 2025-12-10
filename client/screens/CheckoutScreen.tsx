@@ -6,7 +6,6 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
-import * as WebBrowser from "expo-web-browser";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
@@ -51,8 +50,8 @@ export default function CheckoutScreen() {
       const response = await apiRequest("POST", "/api/orders", data);
       return response.json();
     },
-    onSuccess: (order) => {
-      clearCart();
+    onSuccess: async (order) => {
+      await clearCart();
       queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
       navigation.reset({
         index: 0,
@@ -131,7 +130,7 @@ export default function CheckoutScreen() {
           const result = await verifyResponse.json();
           
           if (result.success) {
-            clearCart();
+            await clearCart();
             queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
             navigation.reset({
               index: 0,
@@ -174,63 +173,13 @@ export default function CheckoutScreen() {
   };
 
   const openRazorpayMobile = async (razorpayOrder: any, orderId: string) => {
-    const baseUrl = getApiUrl();
-    const paymentUrl = `${baseUrl}/razorpay-checkout?orderId=${razorpayOrder.id}&amount=${razorpayOrder.amount}&keyId=${razorpayOrder.keyId}&appOrderId=${orderId}&phone=${user?.phone || ""}&name=${encodeURIComponent(user?.name || "")}`;
-    
-    await WebBrowser.openBrowserAsync(paymentUrl, {
-      dismissButtonStyle: "cancel",
-      showTitle: true,
-      enableBarCollapsing: true,
-    });
-
-    try {
-      const statusResponse = await apiRequest("GET", `/api/orders/${orderId}/status`);
-      const statusData = await statusResponse.json();
-      
-      if (statusData.paymentStatus === "paid") {
-        clearCart();
-        queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
-        navigation.reset({
-          index: 0,
-          routes: [{ name: "Main" }, { name: "OrderConfirmation", params: { orderId } }],
-        });
-      } else if (statusData.paymentStatus === "failed") {
-        Alert.alert(
-          "Payment Failed",
-          "Your payment could not be processed. Please try again or choose a different payment method.",
-          [{ text: "OK" }]
-        );
-      } else {
-        Alert.alert(
-          "Payment Pending",
-          "We're checking your payment status. Please check your order history for updates.",
-          [
-            {
-              text: "View Orders",
-              onPress: () => {
-                queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
-                navigation.navigate("Main");
-              },
-            },
-          ]
-        );
-      }
-    } catch (error) {
-      Alert.alert(
-        "Payment Status",
-        "We couldn't verify your payment. Please check your order history.",
-        [
-          {
-            text: "View Orders",
-            onPress: () => {
-              queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
-              navigation.navigate("Main");
-            },
-          },
-        ]
-      );
-    }
     setIsProcessingPayment(false);
+    navigation.navigate("RazorpayCheckout", {
+      razorpayOrderId: razorpayOrder.id,
+      amount: String(razorpayOrder.amount),
+      keyId: razorpayOrder.keyId,
+      appOrderId: orderId,
+    });
   };
 
   const handlePlaceOrder = () => {

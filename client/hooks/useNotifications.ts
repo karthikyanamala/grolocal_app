@@ -19,8 +19,8 @@ export function useNotifications(userId?: string | null): UseNotificationsReturn
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [permissionStatus, setPermissionStatus] = useState<string | null>(null);
-  const notificationListener = useRef<Notifications.EventSubscription>();
-  const responseListener = useRef<Notifications.EventSubscription>();
+  const notificationListener = useRef<Notifications.EventSubscription | null>(null);
+  const responseListener = useRef<Notifications.EventSubscription | null>(null);
 
   useEffect(() => {
     loadNotificationSettings();
@@ -41,10 +41,10 @@ export function useNotifications(userId?: string | null): UseNotificationsReturn
 
     return () => {
       if (notificationListener.current) {
-        Notifications.removeNotificationSubscription(notificationListener.current);
+        notificationListener.current.remove();
       }
       if (responseListener.current) {
-        Notifications.removeNotificationSubscription(responseListener.current);
+        responseListener.current.remove();
       }
     };
   }, []);
@@ -69,15 +69,27 @@ export function useNotifications(userId?: string | null): UseNotificationsReturn
     setLoading(true);
     try {
       if (!enabled) {
-        const token = await registerForPushNotificationsAsync(userId ?? undefined);
-        if (token || Platform.OS === "web") {
+        if (Platform.OS === "web") {
           await setNotificationsEnabled(true);
           setEnabled(true);
-        }
-        
-        if (Platform.OS !== "web") {
+        } else {
           const { status } = await Notifications.getPermissionsAsync();
           setPermissionStatus(status);
+          
+          if (status === "granted") {
+            const token = await registerForPushNotificationsAsync(userId ?? undefined);
+            await setNotificationsEnabled(true);
+            setEnabled(true);
+          } else {
+            const { status: newStatus } = await Notifications.requestPermissionsAsync();
+            setPermissionStatus(newStatus);
+            
+            if (newStatus === "granted") {
+              await registerForPushNotificationsAsync(userId ?? undefined);
+              await setNotificationsEnabled(true);
+              setEnabled(true);
+            }
+          }
         }
       } else {
         await unregisterPushToken();
