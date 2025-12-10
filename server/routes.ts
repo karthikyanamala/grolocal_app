@@ -397,6 +397,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ keyId: process.env.RAZORPAY_KEY_ID });
   });
 
+  app.get("/api/delivery-staff", async (_req, res) => {
+    try {
+      const staff = await storage.getDeliveryStaff();
+      res.json(staff);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get delivery staff" });
+    }
+  });
+
+  app.put("/api/orders/:id/assign", async (req, res) => {
+    try {
+      const { deliveryAssigneeId } = req.body;
+      const order = await storage.assignDeliveryStaff(req.params.id, deliveryAssigneeId);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      res.json(order);
+    } catch (error) {
+      console.error("Assign delivery error:", error);
+      res.status(500).json({ error: "Failed to assign delivery staff" });
+    }
+  });
+
+  app.get("/api/delivery/orders/:staffId", async (req, res) => {
+    try {
+      const orders = await storage.getDeliveryOrders(req.params.staffId);
+      res.json(orders);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get delivery orders" });
+    }
+  });
+
+  app.put("/api/orders/:id/deliver", async (req, res) => {
+    try {
+      const order = await storage.updateOrderStatus(req.params.id, "delivered");
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      
+      const { sendOrderStatusNotification } = await import("./notifications");
+      sendOrderStatusNotification(order.userId, order.id, "delivered").catch(console.error);
+      
+      if (order.paymentMethod === "cod") {
+        await storage.updateOrderPaymentStatus(order.id, "paid");
+      }
+      
+      res.json(order);
+    } catch (error) {
+      console.error("Deliver order error:", error);
+      res.status(500).json({ error: "Failed to mark order as delivered" });
+    }
+  });
+
   app.get("/razorpay-checkout", (req, res) => {
     const { orderId, amount, keyId, appOrderId, phone, name } = req.query;
     

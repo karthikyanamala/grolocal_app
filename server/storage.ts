@@ -34,6 +34,9 @@ export interface IStorage {
   updateOrderPayment(id: string, razorpayOrderId: string, razorpayPaymentId: string): Promise<Order | undefined>;
   updateOrderPaymentStatus(id: string, paymentStatus: string): Promise<Order | undefined>;
   cancelOrder(id: string, reason: string): Promise<Order | undefined>;
+  assignDeliveryStaff(orderId: string, staffId: string | null): Promise<Order | undefined>;
+  getDeliveryStaff(): Promise<User[]>;
+  getDeliveryOrders(staffId: string): Promise<Order[]>;
   
   getOrderItems(orderId: string): Promise<OrderItem[]>;
   createOrderItem(item: InsertOrderItem): Promise<OrderItem>;
@@ -171,6 +174,27 @@ export class DatabaseStorage implements IStorage {
       updatedAt: new Date() 
     }).where(eq(orders.id, id)).returning();
     return updated || undefined;
+  }
+
+  async assignDeliveryStaff(orderId: string, staffId: string | null): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ 
+      deliveryAssigneeId: staffId, 
+      updatedAt: new Date() 
+    }).where(eq(orders.id, orderId)).returning();
+    return updated || undefined;
+  }
+
+  async getDeliveryStaff(): Promise<User[]> {
+    return db.select().from(users).where(eq(users.isDeliveryStaff, true));
+  }
+
+  async getDeliveryOrders(staffId: string): Promise<Order[]> {
+    return db.select().from(orders)
+      .where(and(
+        eq(orders.deliveryAssigneeId, staffId),
+        eq(orders.status, "out_for_delivery")
+      ))
+      .orderBy(desc(orders.createdAt));
   }
 
   async getOrderItems(orderId: string): Promise<OrderItem[]> {

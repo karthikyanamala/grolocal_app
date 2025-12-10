@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl } from "react-native";
+import React, { useState, useMemo } from "react";
+import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, TextInput, Modal, Alert } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
@@ -24,6 +24,11 @@ interface Order {
   userId: string;
   status: string;
   totalAmount: string;
+  paymentMethod?: string;
+  paymentStatus?: string;
+  cancelledReason?: string;
+  cancelledAt?: string;
+  deliveryAssigneeId?: string | null;
   createdAt: string;
   items?: OrderItem[];
   user?: {
@@ -39,6 +44,17 @@ interface Order {
       area: string;
     };
   };
+  deliveryAssignee?: {
+    id: string;
+    name: string;
+    phone: string;
+  };
+}
+
+interface DeliveryStaff {
+  id: string;
+  name: string;
+  phone: string;
 }
 
 const STATUS_OPTIONS = ["pending", "confirmed", "processing", "out_for_delivery", "delivered", "cancelled"];
@@ -61,6 +77,23 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
+const PAYMENT_STATUS_COLORS: Record<string, string> = {
+  pending: "#FFA726",
+  paid: "#66BB6A",
+  failed: "#EF5350",
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "Pending",
+  paid: "Paid",
+  failed: "Failed",
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  cod: "Cash on Delivery",
+  razorpay: "Razorpay",
+};
+
 type FilterStatus = "all" | string;
 
 export default function AdminOrdersScreen() {
@@ -69,6 +102,12 @@ export default function AdminOrdersScreen() {
   const queryClient = useQueryClient();
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [assignModalVisible, setAssignModalVisible] = useState(false);
+  const [assignOrderId, setAssignOrderId] = useState<string | null>(null);
 
   const { data: orders = [], isLoading, refetch, isRefetching } = useQuery<Order[]>({
     queryKey: ["/api/orders", filterStatus],
@@ -77,6 +116,10 @@ export default function AdminOrdersScreen() {
       const response = await fetch(`${process.env.EXPO_PUBLIC_DOMAIN ? `https://${process.env.EXPO_PUBLIC_DOMAIN}` : ""}${url}`);
       return response.json();
     },
+  });
+
+  const { data: deliveryStaff = [] } = useQuery<DeliveryStaff[]>({
+    queryKey: ["/api/delivery-staff"],
   });
 
   const updateStatusMutation = useMutation({
@@ -88,6 +131,63 @@ export default function AdminOrdersScreen() {
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
     },
   });
+
+  const cancelOrderMutation = useMutation({
+    mutationFn: async ({ orderId, reason }: { orderId: string; reason: string }) => {
+      const response = await apiRequest("PUT", `/api/orders/${orderId}/cancel`, { reason });
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      setCancelModalVisible(false);
+      setCancelOrderId(null);
+      setCancelReason("");
+      Alert.alert("Order Cancelled", "The order has been cancelled and the customer has been notified.");
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to cancel order. Please try again.");
+    },
+  });
+
+  const assignStaffMutation = useMutation({
+    mutationFn: async ({ orderId, staffId }: { orderId: string; staffId: string }) => {
+      await apiRequest("PUT", `/api/orders/${orderId}/assign`, { deliveryAssigneeId: staffId });
+      await apiRequest("PUT", `/api/orders/${orderId}/status`, { status: "out_for_delivery" });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      setAssignModalVisible(false);
+      setAssignOrderId(null);
+      Alert.alert("Assigned", "Order has been assigned for delivery.");
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to assign delivery staff.");
+    },
+  });
+
+  const filteredOrders = useMemo(() => {
+    if (!searchQuery.trim()) return orders;
+    const query = searchQuery.toLowerCase().trim();
+    return orders.filter((order) =>
+      order.id.toLowerCase().includes(query) ||
+      order.user?.name?.toLowerCase().includes(query) ||
+      order.user?.phone?.includes(query)
+    );
+  }, [orders, searchQuery]);
+
+  const openCancelModal = (orderId: string) => {
+    setCancelOrderId(orderId);
+    setCancelReason("");
+    setCancelModalVisible(true);
+  };
+
+  const handleCancelOrder = () => {
+    if (!cancelOrderId || !cancelReason.trim()) {
+      Alert.alert("Reason Required", "Please enter a reason for cancellation.");
+      return;
+    }
+    cancelOrderMutation.mutate({ orderId: cancelOrderId, reason: cancelReason.trim() });
+  };
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -128,6 +228,8 @@ export default function AdminOrdersScreen() {
 
   const renderOrder = ({ item: order }: { item: Order }) => {
     const isExpanded = expandedOrderId === order.id;
+    const paymentMethod = order.paymentMethod || "cod";
+    const paymentStatus = order.paymentStatus || "pending";
 
     return (
       <View style={[styles.orderCard, { backgroundColor: theme.cardBackground }]}>
@@ -148,6 +250,23 @@ export default function AdminOrdersScreen() {
               >
                 <ThemedText style={styles.statusText}>
                   {STATUS_LABELS[order.status] || order.status}
+                </ThemedText>
+              </View>
+            </View>
+            <View style={styles.paymentRow}>
+              <View style={[styles.paymentBadge, { backgroundColor: theme.backgroundSecondary }]}>
+                <ThemedText style={styles.paymentMethodText}>
+                  {PAYMENT_METHOD_LABELS[paymentMethod] || paymentMethod}
+                </ThemedText>
+              </View>
+              <View
+                style={[
+                  styles.paymentStatusBadge,
+                  { backgroundColor: PAYMENT_STATUS_COLORS[paymentStatus] },
+                ]}
+              >
+                <ThemedText style={styles.paymentStatusText}>
+                  {PAYMENT_STATUS_LABELS[paymentStatus] || paymentStatus}
                 </ThemedText>
               </View>
             </View>
@@ -203,12 +322,54 @@ export default function AdminOrdersScreen() {
               </View>
             ) : null}
 
-            <View style={styles.section}>
-              <ThemedText style={styles.sectionTitle}>Update Status</ThemedText>
-              <View style={styles.statusButtons}>
-                {STATUS_OPTIONS.map((status) => renderStatusButton(order, status))}
+            {order.status === "cancelled" && order.cancelledReason ? (
+              <View style={[styles.section, styles.cancelledSection]}>
+                <ThemedText style={styles.sectionTitle}>Cancellation Reason</ThemedText>
+                <ThemedText style={styles.cancelledReason}>{order.cancelledReason}</ThemedText>
               </View>
-            </View>
+            ) : null}
+
+            {order.deliveryAssignee ? (
+              <View style={styles.section}>
+                <ThemedText style={styles.sectionTitle}>Assigned To</ThemedText>
+                <View style={styles.assigneeRow}>
+                  <Feather name="user" size={16} color={theme.textSecondary} />
+                  <ThemedText style={styles.detailText}>
+                    {order.deliveryAssignee.name} ({order.deliveryAssignee.phone})
+                  </ThemedText>
+                </View>
+              </View>
+            ) : null}
+
+            {order.status !== "cancelled" && order.status !== "delivered" ? (
+              <View style={styles.section}>
+                <ThemedText style={styles.sectionTitle}>Update Status</ThemedText>
+                <View style={styles.statusButtons}>
+                  {STATUS_OPTIONS.filter(s => s !== "cancelled" && s !== "out_for_delivery").map((status) => renderStatusButton(order, status))}
+                </View>
+                
+                {(order.status === "confirmed" || order.status === "processing") && deliveryStaff.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      setAssignOrderId(order.id);
+                      setAssignModalVisible(true);
+                    }}
+                    style={[styles.assignButton, { backgroundColor: Colors.light.accent }]}
+                  >
+                    <Feather name="truck" size={16} color="#FFFFFF" />
+                    <ThemedText style={styles.assignButtonText}>Assign for Delivery</ThemedText>
+                  </Pressable>
+                ) : null}
+                
+                <Pressable
+                  onPress={() => openCancelModal(order.id)}
+                  style={[styles.cancelButton, { backgroundColor: STATUS_COLORS.cancelled }]}
+                >
+                  <Feather name="x-circle" size={16} color="#FFFFFF" />
+                  <ThemedText style={styles.cancelButtonText}>Cancel Order</ThemedText>
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -219,7 +380,23 @@ export default function AdminOrdersScreen() {
     <ThemedView style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + Spacing.lg }]}>
         <ThemedText style={styles.title}>Order Management</ThemedText>
-        <ThemedText style={styles.subtitle}>{orders.length} orders</ThemedText>
+        <ThemedText style={styles.subtitle}>{filteredOrders.length} orders</ThemedText>
+      </View>
+
+      <View style={[styles.searchContainer, { backgroundColor: theme.backgroundSecondary }]}>
+        <Feather name="search" size={18} color={theme.textSecondary} />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search by Order ID, name, or phone..."
+          placeholderTextColor={theme.textSecondary}
+          style={[styles.searchInput, { color: theme.text }]}
+        />
+        {searchQuery ? (
+          <Pressable onPress={() => setSearchQuery("")}>
+            <Feather name="x" size={18} color={theme.textSecondary} />
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.filters}>
@@ -261,7 +438,7 @@ export default function AdminOrdersScreen() {
         </View>
       ) : (
         <FlatList
-          data={orders}
+          data={filteredOrders}
           keyExtractor={(item) => item.id}
           renderItem={renderOrder}
           contentContainerStyle={[
@@ -278,11 +455,106 @@ export default function AdminOrdersScreen() {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Feather name="inbox" size={48} color={theme.textSecondary} />
-              <ThemedText style={styles.emptyText}>No orders found</ThemedText>
+              <ThemedText style={styles.emptyText}>
+                {searchQuery ? "No matching orders found" : "No orders found"}
+              </ThemedText>
             </View>
           }
         />
       )}
+
+      <Modal
+        visible={cancelModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCancelModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.background }]}>
+            <ThemedText style={styles.modalTitle}>Cancel Order</ThemedText>
+            <ThemedText style={styles.modalSubtitle}>
+              Please enter a reason for cancellation. This will be shown to the customer.
+            </ThemedText>
+            <TextInput
+              value={cancelReason}
+              onChangeText={setCancelReason}
+              placeholder="e.g., Out of stock, Unable to deliver..."
+              placeholderTextColor={theme.textSecondary}
+              multiline
+              numberOfLines={3}
+              style={[
+                styles.cancelReasonInput,
+                { backgroundColor: theme.backgroundSecondary, color: theme.text },
+              ]}
+            />
+            <View style={styles.modalButtons}>
+              <Pressable
+                onPress={() => setCancelModalVisible(false)}
+                style={[styles.modalButton, { backgroundColor: theme.backgroundSecondary }]}
+              >
+                <ThemedText style={styles.modalButtonText}>Go Back</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={handleCancelOrder}
+                disabled={cancelOrderMutation.isPending}
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: STATUS_COLORS.cancelled, opacity: cancelOrderMutation.isPending ? 0.5 : 1 },
+                ]}
+              >
+                <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>
+                  {cancelOrderMutation.isPending ? "Cancelling..." : "Confirm Cancel"}
+                </ThemedText>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={assignModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAssignModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.background }]}>
+            <ThemedText style={styles.modalTitle}>Assign Delivery</ThemedText>
+            <ThemedText style={styles.modalSubtitle}>
+              Select a delivery partner to assign this order.
+            </ThemedText>
+            <View style={styles.staffList}>
+              {deliveryStaff.map((staff) => (
+                <Pressable
+                  key={staff.id}
+                  onPress={() => {
+                    if (assignOrderId) {
+                      assignStaffMutation.mutate({ orderId: assignOrderId, staffId: staff.id });
+                    }
+                  }}
+                  disabled={assignStaffMutation.isPending}
+                  style={[styles.staffItem, { backgroundColor: theme.backgroundSecondary }]}
+                >
+                  <View style={styles.staffInfo}>
+                    <Feather name="user" size={20} color={theme.text} />
+                    <View>
+                      <ThemedText style={styles.staffName}>{staff.name || "Unnamed"}</ThemedText>
+                      <ThemedText style={styles.staffPhone}>{staff.phone}</ThemedText>
+                    </View>
+                  </View>
+                  <Feather name="chevron-right" size={20} color={theme.textSecondary} />
+                </Pressable>
+              ))}
+            </View>
+            <Pressable
+              onPress={() => setAssignModalVisible(false)}
+              style={[styles.modalButton, { backgroundColor: theme.backgroundSecondary, marginTop: Spacing.md }]}
+            >
+              <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </ThemedView>
   );
 }
@@ -431,5 +703,157 @@ const styles = StyleSheet.create({
     fontSize: 16,
     opacity: 0.6,
     marginTop: Spacing.md,
+  },
+  searchContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    gap: Spacing.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: Spacing.xs,
+  },
+  paymentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.xs,
+    marginTop: Spacing.xs,
+  },
+  paymentBadge: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.xs,
+  },
+  paymentMethodText: {
+    fontSize: 10,
+    fontWeight: "500",
+  },
+  paymentStatusBadge: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.xs,
+  },
+  paymentStatusText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  cancelledSection: {
+    backgroundColor: "rgba(239, 83, 80, 0.1)",
+    padding: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    marginTop: Spacing.sm,
+  },
+  cancelledReason: {
+    fontSize: 14,
+    fontStyle: "italic",
+  },
+  cancelButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    marginTop: Spacing.md,
+    gap: Spacing.sm,
+  },
+  cancelButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: Spacing.lg,
+  },
+  modalContent: {
+    width: "100%",
+    maxWidth: 400,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.xl,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    marginBottom: Spacing.sm,
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    opacity: 0.7,
+    marginBottom: Spacing.lg,
+  },
+  cancelReasonInput: {
+    borderRadius: BorderRadius.sm,
+    padding: Spacing.md,
+    fontSize: 14,
+    minHeight: 100,
+    textAlignVertical: "top",
+    marginBottom: Spacing.lg,
+  },
+  modalButtons: {
+    flexDirection: "row",
+    gap: Spacing.md,
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    alignItems: "center",
+  },
+  modalButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  assigneeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  assignButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    marginTop: Spacing.md,
+    gap: Spacing.sm,
+  },
+  assignButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  staffList: {
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  staffItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+  },
+  staffInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.md,
+  },
+  staffName: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  staffPhone: {
+    fontSize: 12,
+    opacity: 0.7,
   },
 });
