@@ -106,6 +106,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/societies/:societyId/buildings", async (req, res) => {
+    try {
+      const buildingsList = await storage.getBuildingsBySociety(req.params.societyId);
+      res.json(buildingsList);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get buildings" });
+    }
+  });
+
+  app.post("/api/buildings", async (req, res) => {
+    try {
+      const building = await storage.createBuilding(req.body);
+      res.json(building);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create building" });
+    }
+  });
+
   app.get("/api/addresses/:userId", async (req, res) => {
     try {
       const addressesList = await storage.getAddresses(req.params.userId);

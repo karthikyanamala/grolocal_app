@@ -1,7 +1,7 @@
 import {
-  users, societies, addresses, mangoVarieties, orders, orderItems, otpVerifications, pushTokens,
-  type User, type Society, type Address, type MangoVariety, type Order, type OrderItem, type PushToken,
-  type InsertUser, type InsertSociety, type InsertAddress, type InsertMangoVariety, type InsertOrder, type InsertOrderItem, type InsertPushToken
+  users, societies, buildings, addresses, mangoVarieties, orders, orderItems, otpVerifications, pushTokens,
+  type User, type Society, type Building, type Address, type MangoVariety, type Order, type OrderItem, type PushToken,
+  type InsertUser, type InsertSociety, type InsertBuilding, type InsertAddress, type InsertMangoVariety, type InsertOrder, type InsertOrderItem, type InsertPushToken
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
@@ -15,6 +15,9 @@ export interface IStorage {
   getSocieties(): Promise<Society[]>;
   getSociety(id: string): Promise<Society | undefined>;
   createSociety(society: InsertSociety): Promise<Society>;
+  
+  getBuildingsBySociety(societyId: string): Promise<Building[]>;
+  createBuilding(building: InsertBuilding): Promise<Building>;
   
   getAddresses(userId: string): Promise<Address[]>;
   getAddress(id: string): Promise<Address | undefined>;
@@ -81,6 +84,17 @@ export class DatabaseStorage implements IStorage {
 
   async createSociety(society: InsertSociety): Promise<Society> {
     const [created] = await db.insert(societies).values(society).returning();
+    return created;
+  }
+
+  async getBuildingsBySociety(societyId: string): Promise<Building[]> {
+    return db.select().from(buildings).where(
+      and(eq(buildings.societyId, societyId), eq(buildings.isActive, true))
+    );
+  }
+
+  async createBuilding(building: InsertBuilding): Promise<Building> {
+    const [created] = await db.insert(buildings).values(building).returning();
     return created;
   }
 

@@ -24,6 +24,16 @@ export const societies = pgTable("societies", {
   isActive: boolean("is_active").default(true),
 });
 
+export const buildings = pgTable("buildings", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  societyId: varchar("society_id").notNull().references(() => societies.id),
+  name: text("name").notNull(),
+  totalFloors: integer("total_floors").default(10),
+  isActive: boolean("is_active").default(true),
+});
+
 export const addresses = pgTable("addresses", {
   id: varchar("id")
     .primaryKey()
@@ -112,6 +122,11 @@ export const usersRelations = relations(users, ({ many }) => ({
 
 export const societiesRelations = relations(societies, ({ many }) => ({
   addresses: many(addresses),
+  buildings: many(buildings),
+}));
+
+export const buildingsRelations = relations(buildings, ({ one }) => ({
+  society: one(societies, { fields: [buildings.societyId], references: [societies.id] }),
 }));
 
 export const addressesRelations = relations(addresses, ({ one }) => ({
@@ -139,6 +154,12 @@ export const insertSocietySchema = createInsertSchema(societies).pick({
   name: true,
   area: true,
   pincode: true,
+});
+
+export const insertBuildingSchema = createInsertSchema(buildings).pick({
+  societyId: true,
+  name: true,
+  totalFloors: true,
 });
 
 export const insertAddressSchema = createInsertSchema(addresses).pick({
@@ -179,6 +200,8 @@ export const insertOrderItemSchema = createInsertSchema(orderItems).pick({
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type Society = typeof societies.$inferSelect;
+export type Building = typeof buildings.$inferSelect;
+export type InsertBuilding = z.infer<typeof insertBuildingSchema>;
 export type Address = typeof addresses.$inferSelect;
 export type MangoVariety = typeof mangoVarieties.$inferSelect;
 export type Order = typeof orders.$inferSelect;
