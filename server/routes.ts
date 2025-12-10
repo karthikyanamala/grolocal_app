@@ -677,6 +677,195 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.put("/api/orders/:id/process-mangoes", async (req, res) => {
+    try {
+      const { mangoCountPerKg } = req.body;
+      if (!mangoCountPerKg || mangoCountPerKg < 1) {
+        return res.status(400).json({ error: "Invalid mango count per kg" });
+      }
+      
+      const order = await storage.getOrder(req.params.id);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      
+      const items = await storage.getOrderItems(order.id);
+      const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+      
+      const updatedOrder = await storage.updateOrderMangoCount(order.id, mangoCountPerKg, totalQuantity);
+      
+      if (order.status === "pending" || order.status === "payment_pending") {
+        await storage.updateOrderStatus(order.id, "confirmed");
+      }
+      
+      res.json(updatedOrder);
+    } catch (error) {
+      console.error("Process mangoes error:", error);
+      res.status(500).json({ error: "Failed to process mango count" });
+    }
+  });
+
+  app.get("/api/seed-wallet/:userId", async (req, res) => {
+    try {
+      const wallet = await storage.getOrCreateSeedWallet(req.params.userId);
+      res.json(wallet);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get seed wallet" });
+    }
+  });
+
+  app.get("/api/seed-wallet/:userId/transactions", async (req, res) => {
+    try {
+      const transactions = await storage.getSeedWalletTransactions(req.params.userId);
+      res.json(transactions);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get transactions" });
+    }
+  });
+
+  app.post("/api/orders/:orderId/seed-return", async (req, res) => {
+    try {
+      const { userId, seedCount, notes } = req.body;
+      
+      const order = await storage.getOrder(req.params.orderId);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      
+      if (order.status !== "delivered") {
+        return res.status(400).json({ error: "Can only request seed return for delivered orders" });
+      }
+      
+      const existingReturn = await storage.getSeedReturn(req.params.orderId);
+      if (existingReturn) {
+        return res.status(400).json({ error: "Seed return already requested for this order" });
+      }
+      
+      const maxSeeds = order.totalMangoCount || 0;
+      const requestedSeeds = Math.min(seedCount || maxSeeds, maxSeeds);
+      
+      const seedReturn = await storage.createSeedReturn(req.params.orderId, userId, requestedSeeds, notes);
+      res.json(seedReturn);
+    } catch (error) {
+      console.error("Create seed return error:", error);
+      res.status(500).json({ error: "Failed to create seed return request" });
+    }
+  });
+
+  app.get("/api/orders/:orderId/seed-return", async (req, res) => {
+    try {
+      const seedReturn = await storage.getSeedReturn(req.params.orderId);
+      res.json(seedReturn || null);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get seed return" });
+    }
+  });
+
+  app.get("/api/seed-returns", async (req, res) => {
+    try {
+      const { status } = req.query;
+      const seedReturns = await storage.getAllSeedReturns(status as string | undefined);
+      
+      const returnsWithDetails = await Promise.all(
+        seedReturns.map(async (sr) => {
+          const order = await storage.getOrder(sr.orderId);
+          const user = order ? await storage.getUser(order.userId) : null;
+          const address = order ? await storage.getAddress(order.addressId) : null;
+          const society = address ? await storage.getSociety(address.societyId) : null;
+          return {
+            ...sr,
+            order: order ? { ...order, user, address: address ? { ...address, society } : null } : null
+          };
+        })
+      );
+      
+      res.json(returnsWithDetails);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get seed returns" });
+    }
+  });
+
+  app.get("/api/seed-returns/user/:userId", async (req, res) => {
+    try {
+      const seedReturns = await storage.getUserSeedReturns(req.params.userId);
+      res.json(seedReturns);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get user seed returns" });
+    }
+  });
+
+  app.put("/api/seed-returns/:id/status", async (req, res) => {
+    try {
+      const { status, collectedBy, collectedSeedCount } = req.body;
+      
+      const seedReturn = await storage.getSeedReturnById(req.params.id);
+      if (!seedReturn) {
+        return res.status(404).json({ error: "Seed return not found" });
+      }
+      
+      const updatedReturn = await storage.updateSeedReturnStatus(
+        req.params.id, 
+        status, 
+        collectedBy, 
+        collectedSeedCount
+      );
+      
+      if (status === "collected" && updatedReturn) {
+        const seedsToCredit = collectedSeedCount || seedReturn.requestedSeedCount;
+        await storage.creditSeedsToWallet(
+          seedReturn.userId,
+          seedsToCredit,
+          seedReturn.orderId,
+          `Seeds collected from order - ${seedsToCredit} seeds added to wallet`
+        );
+      }
+      
+      res.json(updatedReturn);
+    } catch (error) {
+      console.error("Update seed return status error:", error);
+      res.status(500).json({ error: "Failed to update seed return status" });
+    }
+  });
+
+  app.post("/api/seed-wallet/:userId/redeem", async (req, res) => {
+    try {
+      const { seedCount, orderId, amountSaved } = req.body;
+      
+      if (!seedCount || seedCount < 1) {
+        return res.status(400).json({ error: "Invalid seed count" });
+      }
+      
+      const wallet = await storage.getSeedWallet(req.params.userId);
+      if (!wallet || wallet.availableSeeds < seedCount) {
+        return res.status(400).json({ error: "Insufficient seeds in wallet" });
+      }
+      
+      const order = await storage.getOrder(orderId);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      
+      const items = await storage.getOrderItems(orderId);
+      const totalKg = items.reduce((sum, item) => sum + item.quantity, 0);
+      
+      if (seedCount > totalKg) {
+        return res.status(400).json({ error: `Can only use ${totalKg} seeds for ${totalKg}kg order` });
+      }
+      
+      const updatedWallet = await storage.redeemSeeds(
+        req.params.userId,
+        seedCount,
+        orderId,
+        amountSaved
+      );
+      
+      res.json(updatedWallet);
+    } catch (error) {
+      console.error("Redeem seeds error:", error);
+      res.status(500).json({ error: "Failed to redeem seeds" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

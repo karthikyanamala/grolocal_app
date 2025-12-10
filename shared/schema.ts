@@ -79,6 +79,10 @@ export const orders = pgTable("orders", {
   cancelledReason: text("cancelled_reason"),
   cancelledAt: timestamp("cancelled_at"),
   deliveryAssigneeId: varchar("delivery_assignee_id").references(() => users.id),
+  totalMangoCount: integer("total_mango_count"),
+  mangoCountPerKg: integer("mango_count_per_kg"),
+  seedsUsed: integer("seeds_used").default(0),
+  seedDiscount: decimal("seed_discount", { precision: 10, scale: 2 }).default("0"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -115,9 +119,71 @@ export const pushTokens = pgTable("push_tokens", {
   lastUsedAt: timestamp("last_used_at").defaultNow(),
 });
 
-export const usersRelations = relations(users, ({ many }) => ({
+export const seedWallets = pgTable("seed_wallets", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id).unique(),
+  availableSeeds: integer("available_seeds").default(0).notNull(),
+  totalSeedsCollected: integer("total_seeds_collected").default(0).notNull(),
+  totalSeedsRedeemed: integer("total_seeds_redeemed").default(0).notNull(),
+  totalAmountSaved: decimal("total_amount_saved", { precision: 10, scale: 2 }).default("0"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const seedWalletTransactions = pgTable("seed_wallet_transactions", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  orderId: varchar("order_id").references(() => orders.id),
+  type: varchar("type", { length: 20 }).notNull(),
+  seedCount: integer("seed_count").notNull(),
+  amountSaved: decimal("amount_saved", { precision: 10, scale: 2 }).default("0"),
+  status: varchar("status", { length: 20 }).default("completed"),
+  description: text("description"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const seedReturns = pgTable("seed_returns", {
+  id: varchar("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  orderId: varchar("order_id").notNull().references(() => orders.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  requestedSeedCount: integer("requested_seed_count").notNull(),
+  collectedSeedCount: integer("collected_seed_count"),
+  status: varchar("status", { length: 20 }).default("requested"),
+  pickupDate: timestamp("pickup_date"),
+  collectedBy: varchar("collected_by").references(() => users.id),
+  collectedAt: timestamp("collected_at"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const seedWalletsRelations = relations(seedWallets, ({ one, many }) => ({
+  user: one(users, { fields: [seedWallets.userId], references: [users.id] }),
+  transactions: many(seedWalletTransactions),
+}));
+
+export const seedWalletTransactionsRelations = relations(seedWalletTransactions, ({ one }) => ({
+  user: one(users, { fields: [seedWalletTransactions.userId], references: [users.id] }),
+  order: one(orders, { fields: [seedWalletTransactions.orderId], references: [orders.id] }),
+}));
+
+export const seedReturnsRelations = relations(seedReturns, ({ one }) => ({
+  order: one(orders, { fields: [seedReturns.orderId], references: [orders.id] }),
+  user: one(users, { fields: [seedReturns.userId], references: [users.id] }),
+  collector: one(users, { fields: [seedReturns.collectedBy], references: [users.id] }),
+}));
+
+export const usersRelations = relations(users, ({ many, one }) => ({
   addresses: many(addresses),
   orders: many(orders),
+  seedWallet: one(seedWallets),
+  seedReturns: many(seedReturns),
 }));
 
 export const societiesRelations = relations(societies, ({ many }) => ({
@@ -218,5 +284,31 @@ export const insertPushTokenSchema = createInsertSchema(pushTokens).pick({
   platform: true,
 });
 
+export const insertSeedWalletSchema = createInsertSchema(seedWallets).pick({
+  userId: true,
+});
+
+export const insertSeedWalletTransactionSchema = createInsertSchema(seedWalletTransactions).pick({
+  userId: true,
+  orderId: true,
+  type: true,
+  seedCount: true,
+  amountSaved: true,
+  description: true,
+});
+
+export const insertSeedReturnSchema = createInsertSchema(seedReturns).pick({
+  orderId: true,
+  userId: true,
+  requestedSeedCount: true,
+  notes: true,
+});
+
 export type PushToken = typeof pushTokens.$inferSelect;
 export type InsertPushToken = z.infer<typeof insertPushTokenSchema>;
+export type SeedWallet = typeof seedWallets.$inferSelect;
+export type InsertSeedWallet = z.infer<typeof insertSeedWalletSchema>;
+export type SeedWalletTransaction = typeof seedWalletTransactions.$inferSelect;
+export type InsertSeedWalletTransaction = z.infer<typeof insertSeedWalletTransactionSchema>;
+export type SeedReturn = typeof seedReturns.$inferSelect;
+export type InsertSeedReturn = z.infer<typeof insertSeedReturnSchema>;

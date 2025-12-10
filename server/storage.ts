@@ -1,10 +1,12 @@
 import {
   users, societies, buildings, addresses, mangoVarieties, orders, orderItems, otpVerifications, pushTokens,
+  seedWallets, seedWalletTransactions, seedReturns,
   type User, type Society, type Building, type Address, type MangoVariety, type Order, type OrderItem, type PushToken,
+  type SeedWallet, type SeedWalletTransaction, type SeedReturn,
   type InsertUser, type InsertSociety, type InsertBuilding, type InsertAddress, type InsertMangoVariety, type InsertOrder, type InsertOrderItem, type InsertPushToken
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, gte, lte } from "drizzle-orm";
+import { eq, and, desc, gte, lte, sql } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
@@ -262,6 +264,142 @@ export class DatabaseStorage implements IStorage {
 
   async deactivatePushToken(token: string): Promise<void> {
     await db.update(pushTokens).set({ isActive: false }).where(eq(pushTokens.token, token));
+  }
+
+  async updateOrderMangoCount(orderId: string, mangoCountPerKg: number, totalQuantity: number): Promise<Order | undefined> {
+    const totalMangoCount = mangoCountPerKg * totalQuantity;
+    const [updated] = await db.update(orders).set({ 
+      mangoCountPerKg, 
+      totalMangoCount,
+      updatedAt: new Date() 
+    }).where(eq(orders.id, orderId)).returning();
+    return updated || undefined;
+  }
+
+  async getSeedWallet(userId: string): Promise<SeedWallet | undefined> {
+    const [wallet] = await db.select().from(seedWallets).where(eq(seedWallets.userId, userId));
+    return wallet || undefined;
+  }
+
+  async getOrCreateSeedWallet(userId: string): Promise<SeedWallet> {
+    let wallet = await this.getSeedWallet(userId);
+    if (!wallet) {
+      const [created] = await db.insert(seedWallets).values({ userId }).returning();
+      wallet = created;
+    }
+    return wallet;
+  }
+
+  async getSeedWalletTransactions(userId: string): Promise<SeedWalletTransaction[]> {
+    return db.select().from(seedWalletTransactions)
+      .where(eq(seedWalletTransactions.userId, userId))
+      .orderBy(desc(seedWalletTransactions.createdAt));
+  }
+
+  async createSeedReturn(orderId: string, userId: string, requestedSeedCount: number, notes?: string): Promise<SeedReturn> {
+    const [created] = await db.insert(seedReturns).values({
+      orderId,
+      userId,
+      requestedSeedCount,
+      notes,
+      status: "requested"
+    }).returning();
+    return created;
+  }
+
+  async getSeedReturn(orderId: string): Promise<SeedReturn | undefined> {
+    const [seedReturn] = await db.select().from(seedReturns).where(eq(seedReturns.orderId, orderId));
+    return seedReturn || undefined;
+  }
+
+  async getSeedReturnById(id: string): Promise<SeedReturn | undefined> {
+    const [seedReturn] = await db.select().from(seedReturns).where(eq(seedReturns.id, id));
+    return seedReturn || undefined;
+  }
+
+  async getAllSeedReturns(status?: string): Promise<SeedReturn[]> {
+    if (status) {
+      return db.select().from(seedReturns)
+        .where(eq(seedReturns.status, status))
+        .orderBy(desc(seedReturns.createdAt));
+    }
+    return db.select().from(seedReturns).orderBy(desc(seedReturns.createdAt));
+  }
+
+  async getUserSeedReturns(userId: string): Promise<SeedReturn[]> {
+    return db.select().from(seedReturns)
+      .where(eq(seedReturns.userId, userId))
+      .orderBy(desc(seedReturns.createdAt));
+  }
+
+  async updateSeedReturnStatus(id: string, status: string, collectedBy?: string, collectedSeedCount?: number): Promise<SeedReturn | undefined> {
+    const updateData: any = { status, updatedAt: new Date() };
+    if (status === "collected" && collectedBy) {
+      updateData.collectedBy = collectedBy;
+      updateData.collectedAt = new Date();
+      if (collectedSeedCount !== undefined) {
+        updateData.collectedSeedCount = collectedSeedCount;
+      }
+    }
+    if (status === "picked_up") {
+      updateData.pickupDate = new Date();
+    }
+    
+    const [updated] = await db.update(seedReturns).set(updateData).where(eq(seedReturns.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async creditSeedsToWallet(userId: string, seedCount: number, orderId: string, description: string): Promise<SeedWallet> {
+    const wallet = await this.getOrCreateSeedWallet(userId);
+    
+    const [updatedWallet] = await db.update(seedWallets).set({
+      availableSeeds: wallet.availableSeeds + seedCount,
+      totalSeedsCollected: wallet.totalSeedsCollected + seedCount,
+      updatedAt: new Date()
+    }).where(eq(seedWallets.userId, userId)).returning();
+
+    await db.insert(seedWalletTransactions).values({
+      userId,
+      orderId,
+      type: "credit",
+      seedCount,
+      description,
+      status: "completed"
+    });
+
+    return updatedWallet;
+  }
+
+  async redeemSeeds(userId: string, seedCount: number, orderId: string, amountSaved: string): Promise<SeedWallet | undefined> {
+    const wallet = await this.getSeedWallet(userId);
+    if (!wallet || wallet.availableSeeds < seedCount) {
+      return undefined;
+    }
+
+    const [updatedWallet] = await db.update(seedWallets).set({
+      availableSeeds: wallet.availableSeeds - seedCount,
+      totalSeedsRedeemed: wallet.totalSeedsRedeemed + seedCount,
+      totalAmountSaved: sql`${seedWallets.totalAmountSaved} + ${amountSaved}`,
+      updatedAt: new Date()
+    }).where(eq(seedWallets.userId, userId)).returning();
+
+    await db.insert(seedWalletTransactions).values({
+      userId,
+      orderId,
+      type: "debit",
+      seedCount,
+      amountSaved,
+      description: `Redeemed ${seedCount} seeds for 20% discount on ${seedCount}kg`,
+      status: "redeemed"
+    });
+
+    await db.update(orders).set({
+      seedsUsed: seedCount,
+      seedDiscount: amountSaved,
+      updatedAt: new Date()
+    }).where(eq(orders.id, orderId));
+
+    return updatedWallet;
   }
 }
 
