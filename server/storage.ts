@@ -1,38 +1,185 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import {
+  users, societies, addresses, mangoVarieties, orders, orderItems, otpVerifications,
+  type User, type Society, type Address, type MangoVariety, type Order, type OrderItem,
+  type InsertUser, type InsertSociety, type InsertAddress, type InsertMangoVariety, type InsertOrder, type InsertOrderItem
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, and, desc, gte, lte } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
+  getUserByPhone(phone: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUser(id: string, data: Partial<InsertUser>): Promise<User | undefined>;
+  
+  getSocieties(): Promise<Society[]>;
+  getSociety(id: string): Promise<Society | undefined>;
+  createSociety(society: InsertSociety): Promise<Society>;
+  
+  getAddresses(userId: string): Promise<Address[]>;
+  getAddress(id: string): Promise<Address | undefined>;
+  createAddress(address: InsertAddress): Promise<Address>;
+  updateAddress(id: string, data: Partial<InsertAddress>): Promise<Address | undefined>;
+  deleteAddress(id: string): Promise<void>;
+  
+  getMangoVarieties(): Promise<MangoVariety[]>;
+  getMangoVariety(id: string): Promise<MangoVariety | undefined>;
+  createMangoVariety(mango: InsertMangoVariety): Promise<MangoVariety>;
+  
+  getOrders(userId: string): Promise<Order[]>;
+  getAllOrders(filters?: { startDate?: Date; endDate?: Date; status?: string }): Promise<Order[]>;
+  getOrder(id: string): Promise<Order | undefined>;
+  createOrder(order: InsertOrder): Promise<Order>;
+  updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
+  updateOrderPayment(id: string, razorpayOrderId: string, razorpayPaymentId: string): Promise<Order | undefined>;
+  
+  getOrderItems(orderId: string): Promise<OrderItem[]>;
+  createOrderItem(item: InsertOrderItem): Promise<OrderItem>;
+  
+  createOtp(phone: string, otp: string, expiresAt: Date): Promise<void>;
+  verifyOtp(phone: string, otp: string): Promise<boolean>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
+export class DatabaseStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user || undefined;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async getUserByPhone(phone: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.phone, phone));
+    return user || undefined;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+    const [user] = await db.insert(users).values(insertUser).returning();
     return user;
+  }
+
+  async updateUser(id: string, data: Partial<InsertUser>): Promise<User | undefined> {
+    const [user] = await db.update(users).set(data).where(eq(users.id, id)).returning();
+    return user || undefined;
+  }
+
+  async getSocieties(): Promise<Society[]> {
+    return db.select().from(societies).where(eq(societies.isActive, true));
+  }
+
+  async getSociety(id: string): Promise<Society | undefined> {
+    const [society] = await db.select().from(societies).where(eq(societies.id, id));
+    return society || undefined;
+  }
+
+  async createSociety(society: InsertSociety): Promise<Society> {
+    const [created] = await db.insert(societies).values(society).returning();
+    return created;
+  }
+
+  async getAddresses(userId: string): Promise<Address[]> {
+    return db.select().from(addresses).where(eq(addresses.userId, userId));
+  }
+
+  async getAddress(id: string): Promise<Address | undefined> {
+    const [address] = await db.select().from(addresses).where(eq(addresses.id, id));
+    return address || undefined;
+  }
+
+  async createAddress(address: InsertAddress): Promise<Address> {
+    const [created] = await db.insert(addresses).values(address).returning();
+    return created;
+  }
+
+  async updateAddress(id: string, data: Partial<InsertAddress>): Promise<Address | undefined> {
+    const [updated] = await db.update(addresses).set(data).where(eq(addresses.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async deleteAddress(id: string): Promise<void> {
+    await db.delete(addresses).where(eq(addresses.id, id));
+  }
+
+  async getMangoVarieties(): Promise<MangoVariety[]> {
+    return db.select().from(mangoVarieties).where(eq(mangoVarieties.isAvailable, true));
+  }
+
+  async getMangoVariety(id: string): Promise<MangoVariety | undefined> {
+    const [mango] = await db.select().from(mangoVarieties).where(eq(mangoVarieties.id, id));
+    return mango || undefined;
+  }
+
+  async createMangoVariety(mango: InsertMangoVariety): Promise<MangoVariety> {
+    const [created] = await db.insert(mangoVarieties).values(mango).returning();
+    return created;
+  }
+
+  async getOrders(userId: string): Promise<Order[]> {
+    return db.select().from(orders).where(eq(orders.userId, userId)).orderBy(desc(orders.createdAt));
+  }
+
+  async getAllOrders(filters?: { startDate?: Date; endDate?: Date; status?: string }): Promise<Order[]> {
+    let query = db.select().from(orders);
+    
+    if (filters?.status) {
+      query = query.where(eq(orders.status, filters.status)) as any;
+    }
+    if (filters?.startDate) {
+      query = query.where(gte(orders.createdAt, filters.startDate)) as any;
+    }
+    if (filters?.endDate) {
+      query = query.where(lte(orders.createdAt, filters.endDate)) as any;
+    }
+    
+    return query.orderBy(desc(orders.createdAt));
+  }
+
+  async getOrder(id: string): Promise<Order | undefined> {
+    const [order] = await db.select().from(orders).where(eq(orders.id, id));
+    return order || undefined;
+  }
+
+  async createOrder(order: InsertOrder): Promise<Order> {
+    const [created] = await db.insert(orders).values(order).returning();
+    return created;
+  }
+
+  async updateOrderStatus(id: string, status: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ status, updatedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async updateOrderPayment(id: string, razorpayOrderId: string, razorpayPaymentId: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ razorpayOrderId, razorpayPaymentId, updatedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async getOrderItems(orderId: string): Promise<OrderItem[]> {
+    return db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+  }
+
+  async createOrderItem(item: InsertOrderItem): Promise<OrderItem> {
+    const [created] = await db.insert(orderItems).values(item).returning();
+    return created;
+  }
+
+  async createOtp(phone: string, otp: string, expiresAt: Date): Promise<void> {
+    await db.insert(otpVerifications).values({ phone, otp, expiresAt });
+  }
+
+  async verifyOtp(phone: string, otp: string): Promise<boolean> {
+    const [record] = await db.select().from(otpVerifications)
+      .where(and(
+        eq(otpVerifications.phone, phone),
+        eq(otpVerifications.otp, otp),
+        eq(otpVerifications.verified, false),
+        gte(otpVerifications.expiresAt, new Date())
+      ));
+    
+    if (record) {
+      await db.update(otpVerifications).set({ verified: true }).where(eq(otpVerifications.id, record.id));
+      return true;
+    }
+    return false;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
