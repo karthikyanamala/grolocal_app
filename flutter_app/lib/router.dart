@@ -12,6 +12,7 @@ import 'screens/home/home_screen.dart';
 import 'screens/home/mango_detail_screen.dart';
 import 'screens/cart/cart_screen.dart';
 import 'screens/cart/checkout_screen.dart';
+import 'screens/cart/razorpay_checkout_screen.dart';
 import 'screens/orders/orders_screen.dart';
 import 'screens/orders/order_detail_screen.dart';
 import 'screens/orders/order_success_screen.dart';
@@ -19,6 +20,8 @@ import 'screens/profile/profile_screen.dart';
 import 'screens/profile/addresses_screen.dart';
 import 'screens/profile/add_address_screen.dart';
 import 'screens/admin/admin_screen.dart';
+import 'screens/admin/admin_seed_returns_screen.dart';
+import 'screens/delivery/delivery_dashboard_screen.dart';
 import 'screens/seed/seed_wallet_screen.dart';
 import 'screens/seed/my_seed_returns_screen.dart';
 
@@ -107,6 +110,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const CheckoutScreen(),
       ),
       GoRoute(
+        path: '/razorpay-checkout',
+        builder: (context, state) {
+          final params = state.extra as Map<String, dynamic>;
+          return RazorpayCheckoutScreen(
+            razorpayOrderId: params['razorpayOrderId'] as String,
+            amount: params['amount'] as int,
+            keyId: params['keyId'] as String,
+            appOrderId: params['appOrderId'] as String,
+          );
+        },
+      ),
+      GoRoute(
         path: '/order/:id',
         builder: (context, state) {
           final id = state.pathParameters['id']!;
@@ -131,6 +146,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminScreen(),
+      ),
+      GoRoute(
+        path: '/admin/seed-returns',
+        builder: (context, state) => const AdminSeedReturnsScreen(),
+      ),
+      GoRoute(
+        path: '/delivery',
+        builder: (context, state) => const DeliveryDashboardScreen(),
       ),
       GoRoute(
         path: '/seed-wallet',

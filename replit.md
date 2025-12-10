@@ -12,22 +12,29 @@ Both frontends connect to the same Express.js backend and PostgreSQL database. T
 
 Preferred communication style: Simple, everyday language.
 
-## Flutter Migration Status (In Progress)
+## Flutter Migration Status (Feature Parity Achieved)
 
-### Completed Scaffolding
+### Completed Features
 - **Project setup**: Flutter 3.22+ with go_router, flutter_riverpod, dio
 - **Core theme**: `flutter_app/lib/core/theme/app_colors.dart` - Premium mango theme (#FFB800 primary, #FF8C42 accent)
-- **Models**: User, MangoVariety, Society, Address, Order, CartItem, SeedWallet, SeedReturn, SeedTransaction - matching backend schema
-- **Services**: ApiService with all backend endpoints including seed wallet/returns, StorageService for local persistence
-- **Providers**: Riverpod providers for auth, cart, mangoes, orders, addresses, seed wallet
-- **Screens**: Onboarding, Auth (phone/OTP/name), Home, Mango Detail, Cart, Checkout, Orders, Order Detail, Profile, Addresses, Admin, Seed Wallet, My Seed Returns
+- **Models**: User, MangoVariety, Society, Address, Order, CartItem, SeedWallet, SeedReturn, SeedTransaction - matching backend schema with nested user/address data support
+- **Services**: ApiService with all backend endpoints including seed wallet/returns, payment, delivery, and notifications
+- **Providers**: Riverpod providers for auth, cart, mangoes, orders, addresses, seed wallet, delivery orders
+- **Screens**: All screens matching React Native app:
+  - Onboarding, Auth (phone/OTP/name)
+  - Home, Mango Detail
+  - Cart, Checkout, Razorpay Payment (WebView-based)
+  - Orders, Order Detail, Order Success
+  - Profile, Addresses, Add Address
+  - Admin (order management, status updates, delivery assignment, mango count processing)
+  - Admin Seed Returns (pickup scheduling, collection workflow)
+  - Delivery Dashboard (order listing, mark as delivered)
+  - Seed Wallet, My Seed Returns
 
-### Remaining Work
-- Test and validate API connectivity with backend
-- Implement Razorpay payment SDK integration
-- Add delivery staff dashboard screen
-- Push notifications setup (Firebase for Flutter)
+### Remaining Work (Production Readiness)
+- Firebase Cloud Messaging (FCM) setup for push notifications (requires Firebase project configuration)
 - End-to-end testing of all flows
+- iOS/Android native builds
 
 ### Flutter Project Structure
 ```
@@ -37,9 +44,17 @@ flutter_app/
 │   │   ├── theme/app_colors.dart
 │   │   └── constants/ (spacing.dart, api_constants.dart)
 │   ├── models/ (user, mango, society, address, order, cart_item, seed_wallet, seed_return)
-│   ├── services/ (api_service, storage_service)
+│   ├── services/ (api_service, storage_service, notification_service)
 │   ├── providers/ (auth, cart, mango, order, address, seed_wallet)
-│   ├── screens/ (onboarding, auth, home, cart, orders, profile, admin, seed)
+│   ├── screens/
+│   │   ├── onboarding/, auth/ (phone, otp, name)
+│   │   ├── home/ (home, mango_detail)
+│   │   ├── cart/ (cart, checkout, razorpay_checkout)
+│   │   ├── orders/ (orders, order_detail, order_success)
+│   │   ├── profile/ (profile, addresses, add_address)
+│   │   ├── admin/ (admin, admin_seed_returns)
+│   │   ├── delivery/ (delivery_dashboard)
+│   │   └── seed/ (seed_wallet, my_seed_returns)
 │   ├── widgets/ (app_button, mango_card, order_status_badge)
 │   ├── router.dart
 │   └── main.dart

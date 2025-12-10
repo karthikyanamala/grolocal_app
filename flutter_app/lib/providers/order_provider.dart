@@ -20,3 +20,9 @@ final allOrdersProvider = FutureProvider<List<Order>>((ref) async {
   final apiService = ref.read(apiServiceProvider);
   return apiService.getAllOrders();
 });
+
+final deliveryOrdersProvider = FutureProvider.family<List<Order>, String>((ref, userId) async {
+  if (userId.isEmpty) return [];
+  final apiService = ref.read(apiServiceProvider);
+  return apiService.getDeliveryOrders(userId);
+});

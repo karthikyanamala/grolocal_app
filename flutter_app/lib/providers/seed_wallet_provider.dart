@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/seed_wallet.dart';
 import '../models/seed_return.dart';
+import '../services/api_service.dart';
 import 'auth_provider.dart';
 
 final seedWalletProvider = FutureProvider.family<SeedWallet?, String>((ref, userId) async {

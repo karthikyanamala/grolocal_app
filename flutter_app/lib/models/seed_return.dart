@@ -1,3 +1,5 @@
+import 'order.dart';
+
 class SeedReturn {
   final String id;
   final String orderId;
@@ -10,6 +12,7 @@ class SeedReturn {
   final DateTime? collectedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final Order? order;
 
   SeedReturn({
     required this.id,
@@ -23,6 +26,7 @@ class SeedReturn {
     this.collectedAt,
     required this.createdAt,
     required this.updatedAt,
+    this.order,
   });
 
   factory SeedReturn.fromJson(Map<String, dynamic> json) {
@@ -46,6 +50,9 @@ class SeedReturn {
       updatedAt: json['updatedAt'] != null 
           ? DateTime.parse(json['updatedAt'] as String) 
           : DateTime.now(),
+      order: json['order'] != null 
+          ? Order.fromJson(json['order'] as Map<String, dynamic>) 
+          : null,
     );
   }
 

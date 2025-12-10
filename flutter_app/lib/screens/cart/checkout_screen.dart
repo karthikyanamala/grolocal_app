@@ -58,10 +58,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         );
         
         if (mounted) {
-          context.push('/razorpay', extra: {
-            'orderId': order.id,
+          context.push('/razorpay-checkout', extra: {
+            'appOrderId': order.id,
             'razorpayOrderId': razorpayOrder['id'],
-            'amount': cart.total,
+            'amount': (cart.total * 100).toInt(),
             'keyId': razorpayOrder['keyId'],
           });
         }

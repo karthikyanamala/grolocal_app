@@ -11,6 +11,8 @@ import '../models/seed_return.dart';
 class ApiService {
   late final Dio _dio;
   
+  String get baseUrl => ApiConstants.baseUrl;
+  
   ApiService() {
     _dio = Dio(BaseOptions(
       baseUrl: ApiConstants.baseUrl,
@@ -313,5 +315,13 @@ class ApiService {
       },
     );
     return response.data;
+  }
+
+  Future<Order> processMangoCount(String orderId, int totalMangoCount) async {
+    final response = await _dio.put(
+      '${ApiConstants.orders}/$orderId/process-mangoes',
+      data: {'totalMangoCount': totalMangoCount},
+    );
+    return Order.fromJson(response.data);
   }
 }

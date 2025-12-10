@@ -23,15 +23,32 @@ class OrderItem {
       id: json['id'] as String,
       orderId: json['orderId'] as String,
       mangoVarietyId: json['mangoVarietyId'] as String,
-      quantity: json['quantity'] as int,
-      pricePerKg: double.parse(json['pricePerKg'].toString()),
+      quantity: _parseInt(json['quantity']),
+      pricePerKg: _parseDouble(json['pricePerKg']),
       mangoVariety: json['mangoVariety'] != null 
           ? MangoVariety.fromJson(json['mangoVariety'] as Map<String, dynamic>) 
           : null,
     );
   }
 
+  static int _parseInt(dynamic value) {
+    if (value == null) return 0;
+    if (value is int) return value;
+    if (value is String) return int.tryParse(value) ?? 0;
+    if (value is double) return value.toInt();
+    return 0;
+  }
+
+  static double _parseDouble(dynamic value) {
+    if (value == null) return 0.0;
+    if (value is double) return value;
+    if (value is int) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
+  }
+
   double get subtotal => quantity * pricePerKg;
+  String? get mangoName => mangoVariety?.name;
 }
 
 class Order {
@@ -55,6 +72,8 @@ class Order {
   final DateTime? updatedAt;
   final List<OrderItem>? items;
   final Address? address;
+  final String? userName;
+  final String? userPhone;
 
   Order({
     required this.id,
@@ -77,6 +96,8 @@ class Order {
     this.updatedAt,
     this.items,
     this.address,
+    this.userName,
+    this.userPhone,
   });
 
   factory Order.fromJson(Map<String, dynamic> json) {
@@ -113,6 +134,8 @@ class Order {
       address: json['address'] != null 
           ? Address.fromJson(json['address'] as Map<String, dynamic>) 
           : null,
+      userName: json['user']?['name'] as String?,
+      userPhone: json['user']?['phone'] as String?,
     );
   }
 
@@ -153,4 +176,9 @@ class Order {
         return paymentMethod;
     }
   }
+
+  String? get addressSociety => address?.society?.name;
+  String? get addressBuilding => address?.buildingNumber;
+  String? get addressFloor => address?.floor;
+  String? get addressDoor => address?.doorNumber;
 }
