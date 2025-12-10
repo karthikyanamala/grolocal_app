@@ -25,7 +25,16 @@ interface MangoVariety {
   isOrganic: boolean | null;
 }
 
-function MangoCard({ mango, onPress, onAddToCart }: { mango: MangoVariety; onPress: () => void; onAddToCart: () => void }) {
+interface MangoCardProps {
+  mango: MangoVariety;
+  onPress: () => void;
+  quantity: number;
+  onAdd: () => void;
+  onIncrement: () => void;
+  onDecrement: () => void;
+}
+
+function MangoCard({ mango, onPress, quantity, onAdd, onIncrement, onDecrement }: MangoCardProps) {
   const { theme } = useTheme();
 
   return (
@@ -59,16 +68,42 @@ function MangoCard({ mango, onPress, onAddToCart }: { mango: MangoVariety; onPre
         <View style={styles.priceRow}>
           <ThemedText style={styles.price}>Rs. {mango.pricePerKg}/kg</ThemedText>
         </View>
-        <Pressable
-          onPress={(e) => {
-            e.stopPropagation();
-            onAddToCart();
-          }}
-          style={({ pressed }) => [styles.addButton, { opacity: pressed ? 0.8 : 1 }]}
-        >
-          <Feather name="plus" size={16} color="#FFFFFF" />
-          <ThemedText style={styles.addButtonText}>Add</ThemedText>
-        </Pressable>
+        {quantity > 0 ? (
+          <View style={styles.quantityControl}>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onDecrement();
+              }}
+              style={({ pressed }) => [styles.quantityButton, { opacity: pressed ? 0.8 : 1 }]}
+            >
+              <Feather name="minus" size={16} color="#FFFFFF" />
+            </Pressable>
+            <View style={styles.quantityDisplay}>
+              <ThemedText style={styles.quantityText}>{quantity} kg</ThemedText>
+            </View>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onIncrement();
+              }}
+              style={({ pressed }) => [styles.quantityButton, { opacity: pressed ? 0.8 : 1 }]}
+            >
+              <Feather name="plus" size={16} color="#FFFFFF" />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              onAdd();
+            }}
+            style={({ pressed }) => [styles.addButton, { opacity: pressed ? 0.8 : 1 }]}
+          >
+            <Feather name="plus" size={16} color="#FFFFFF" />
+            <ThemedText style={styles.addButtonText}>Add</ThemedText>
+          </Pressable>
+        )}
       </View>
     </Pressable>
   );
@@ -79,11 +114,16 @@ export default function HomeScreen() {
   const tabBarHeight = useBottomTabBarHeight();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { theme } = useTheme();
-  const { addItem } = useCart();
+  const { items, addItem, updateQuantity } = useCart();
 
   const { data: mangoes = [], isLoading, refetch, isRefetching } = useQuery<MangoVariety[]>({
     queryKey: ["/api/mangoes"],
   });
+
+  const getQuantity = (mangoId: string) => {
+    const item = items.find((i) => i.id === mangoId);
+    return item?.quantity || 0;
+  };
 
   const handleAddToCart = (mango: MangoVariety) => {
     addItem({
@@ -93,6 +133,16 @@ export default function HomeScreen() {
       imageUrl: mango.imageUrl,
       farmerName: mango.farmerName,
     });
+  };
+
+  const handleIncrement = (mangoId: string) => {
+    const currentQty = getQuantity(mangoId);
+    updateQuantity(mangoId, currentQty + 1);
+  };
+
+  const handleDecrement = (mangoId: string) => {
+    const currentQty = getQuantity(mangoId);
+    updateQuantity(mangoId, currentQty - 1);
   };
 
   const renderHeader = () => (
@@ -163,7 +213,10 @@ export default function HomeScreen() {
           <MangoCard
             mango={item}
             onPress={() => navigation.navigate("MangoDetail", { mangoId: item.id })}
-            onAddToCart={() => handleAddToCart(item)}
+            quantity={getQuantity(item.id)}
+            onAdd={() => handleAddToCart(item)}
+            onIncrement={() => handleIncrement(item.id)}
+            onDecrement={() => handleDecrement(item.id)}
           />
         )}
         contentContainerStyle={[
@@ -315,6 +368,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     marginLeft: Spacing.xs,
+  },
+  quantityControl: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: Colors.light.accent,
+    borderRadius: BorderRadius.xs,
+    overflow: "hidden",
+  },
+  quantityButton: {
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+  },
+  quantityDisplay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    paddingVertical: Spacing.xs,
+  },
+  quantityText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: Colors.light.accent,
   },
   emptyState: {
     alignItems: "center",

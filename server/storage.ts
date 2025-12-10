@@ -32,6 +32,8 @@ export interface IStorage {
   createOrder(order: InsertOrder): Promise<Order>;
   updateOrderStatus(id: string, status: string): Promise<Order | undefined>;
   updateOrderPayment(id: string, razorpayOrderId: string, razorpayPaymentId: string): Promise<Order | undefined>;
+  updateOrderPaymentStatus(id: string, paymentStatus: string): Promise<Order | undefined>;
+  cancelOrder(id: string, reason: string): Promise<Order | undefined>;
   
   getOrderItems(orderId: string): Promise<OrderItem[]>;
   createOrderItem(item: InsertOrderItem): Promise<OrderItem>;
@@ -153,6 +155,21 @@ export class DatabaseStorage implements IStorage {
 
   async updateOrderPayment(id: string, razorpayOrderId: string, razorpayPaymentId: string): Promise<Order | undefined> {
     const [updated] = await db.update(orders).set({ razorpayOrderId, razorpayPaymentId, updatedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async updateOrderPaymentStatus(id: string, paymentStatus: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ paymentStatus, updatedAt: new Date() }).where(eq(orders.id, id)).returning();
+    return updated || undefined;
+  }
+
+  async cancelOrder(id: string, reason: string): Promise<Order | undefined> {
+    const [updated] = await db.update(orders).set({ 
+      status: "cancelled", 
+      cancelledReason: reason, 
+      cancelledAt: new Date(),
+      updatedAt: new Date() 
+    }).where(eq(orders.id, id)).returning();
     return updated || undefined;
   }
 

@@ -10,6 +10,7 @@ export const users = pgTable("users", {
   phone: varchar("phone", { length: 15 }).notNull().unique(),
   name: text("name"),
   isAdmin: boolean("is_admin").default(false),
+  isDeliveryStaff: boolean("is_delivery_staff").default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -61,8 +62,13 @@ export const orders = pgTable("orders", {
   status: varchar("status", { length: 50 }).notNull().default("pending"),
   totalAmount: decimal("total_amount", { precision: 10, scale: 2 }).notNull(),
   deliveryFee: decimal("delivery_fee", { precision: 10, scale: 2 }).default("0"),
+  paymentMethod: varchar("payment_method", { length: 20 }).default("cod"),
+  paymentStatus: varchar("payment_status", { length: 20 }).default("pending"),
   razorpayOrderId: text("razorpay_order_id"),
   razorpayPaymentId: text("razorpay_payment_id"),
+  cancelledReason: text("cancelled_reason"),
+  cancelledAt: timestamp("cancelled_at"),
+  deliveryAssigneeId: varchar("delivery_assignee_id").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -159,6 +165,8 @@ export const insertOrderSchema = createInsertSchema(orders).pick({
   addressId: true,
   totalAmount: true,
   deliveryFee: true,
+  paymentMethod: true,
+  paymentStatus: true,
 });
 
 export const insertOrderItemSchema = createInsertSchema(orderItems).pick({

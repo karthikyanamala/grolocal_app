@@ -240,8 +240,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/orders", async (req, res) => {
     try {
-      const { items, ...orderData } = req.body;
-      const order = await storage.createOrder(orderData);
+      const { items, paymentMethod = "cod", ...orderData } = req.body;
+      const order = await storage.createOrder({
+        ...orderData,
+        paymentMethod,
+        paymentStatus: paymentMethod === "cod" ? "pending" : "pending",
+      });
       
       for (const item of items) {
         await storage.createOrderItem({ ...item, orderId: order.id });
@@ -329,15 +333,63 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (isAuthentic) {
         if (orderId) {
           await storage.updateOrderPayment(orderId, razorpay_order_id, razorpay_payment_id);
+          await storage.updateOrderPaymentStatus(orderId, "paid");
           await storage.updateOrderStatus(orderId, "confirmed");
+          
+          const order = await storage.getOrder(orderId);
+          if (order) {
+            const { sendOrderStatusNotification } = await import("./notifications");
+            sendOrderStatusNotification(order.userId, orderId, "confirmed").catch(console.error);
+          }
         }
         res.json({ success: true, message: "Payment verified successfully" });
       } else {
+        if (orderId) {
+          await storage.updateOrderPaymentStatus(orderId, "failed");
+        }
         res.status(400).json({ success: false, error: "Payment verification failed" });
       }
     } catch (error) {
       console.error("Payment verification error:", error);
       res.status(500).json({ error: "Failed to verify payment" });
+    }
+  });
+  
+  app.put("/api/orders/:id/cancel", async (req, res) => {
+    try {
+      const { reason } = req.body;
+      if (!reason) {
+        return res.status(400).json({ error: "Cancellation reason is required" });
+      }
+      
+      const order = await storage.cancelOrder(req.params.id, reason);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      
+      const { sendOrderCancelledNotification } = await import("./notifications");
+      sendOrderCancelledNotification(order.userId, order.id, reason).catch(console.error);
+      
+      res.json(order);
+    } catch (error) {
+      console.error("Cancel order error:", error);
+      res.status(500).json({ error: "Failed to cancel order" });
+    }
+  });
+
+  app.get("/api/orders/:id/status", async (req, res) => {
+    try {
+      const order = await storage.getOrder(req.params.id);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      res.json({ 
+        status: order.status, 
+        paymentStatus: order.paymentStatus,
+        paymentMethod: order.paymentMethod 
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get order status" });
     }
   });
 

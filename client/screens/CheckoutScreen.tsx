@@ -89,6 +89,7 @@ export default function CheckoutScreen() {
         addressId: selectedAddress.id,
         totalAmount: grandTotal.toFixed(2),
         deliveryFee: deliveryFee.toFixed(2),
+        paymentMethod: "razorpay",
         items: orderItems,
       });
       const order = await orderResponse.json();
@@ -176,25 +177,56 @@ export default function CheckoutScreen() {
     const baseUrl = getApiUrl();
     const paymentUrl = `${baseUrl}/razorpay-checkout?orderId=${razorpayOrder.id}&amount=${razorpayOrder.amount}&keyId=${razorpayOrder.keyId}&appOrderId=${orderId}&phone=${user?.phone || ""}&name=${encodeURIComponent(user?.name || "")}`;
     
-    const result = await WebBrowser.openBrowserAsync(paymentUrl, {
+    await WebBrowser.openBrowserAsync(paymentUrl, {
       dismissButtonStyle: "cancel",
       showTitle: true,
       enableBarCollapsing: true,
     });
 
-    if (result.type === "cancel" || result.type === "dismiss") {
+    try {
+      const statusResponse = await apiRequest("GET", `/api/orders/${orderId}/status`);
+      const statusData = await statusResponse.json();
+      
+      if (statusData.paymentStatus === "paid") {
+        clearCart();
+        queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+        navigation.reset({
+          index: 0,
+          routes: [{ name: "Main" }, { name: "OrderConfirmation", params: { orderId } }],
+        });
+      } else if (statusData.paymentStatus === "failed") {
+        Alert.alert(
+          "Payment Failed",
+          "Your payment could not be processed. Please try again or choose a different payment method.",
+          [{ text: "OK" }]
+        );
+      } else {
+        Alert.alert(
+          "Payment Pending",
+          "We're checking your payment status. Please check your order history for updates.",
+          [
+            {
+              text: "View Orders",
+              onPress: () => {
+                queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+                navigation.navigate("Main");
+              },
+            },
+          ]
+        );
+      }
+    } catch (error) {
       Alert.alert(
         "Payment Status",
-        "Please check your orders to see if the payment was successful.",
+        "We couldn't verify your payment. Please check your order history.",
         [
           {
-            text: "Check Orders",
+            text: "View Orders",
             onPress: () => {
               queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
               navigation.navigate("Main");
             },
           },
-          { text: "Try Again", style: "cancel" },
         ]
       );
     }
@@ -221,6 +253,7 @@ export default function CheckoutScreen() {
         addressId: selectedAddress.id,
         totalAmount: grandTotal.toFixed(2),
         deliveryFee: deliveryFee.toFixed(2),
+        paymentMethod: "cod",
         items: orderItems,
       });
     }

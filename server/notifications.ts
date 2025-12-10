@@ -97,3 +97,49 @@ export async function sendOrderStatusNotification(
     console.error("Error sending order status notification:", error);
   }
 }
+
+export async function sendOrderCancelledNotification(
+  userId: string,
+  orderId: string,
+  reason: string
+): Promise<void> {
+  try {
+    const tokens = await storage.getPushTokens(userId);
+    
+    if (tokens.length === 0) {
+      console.log(`No push tokens found for user ${userId}`);
+      return;
+    }
+
+    const shortId = orderId.slice(0, 8).toUpperCase();
+    
+    const messages: ExpoPushMessage[] = tokens
+      .filter((token) => Expo.isExpoPushToken(token.token))
+      .map((token) => ({
+        to: token.token,
+        sound: "default" as const,
+        title: "Order Cancelled",
+        body: `Order #${shortId} has been cancelled. Reason: ${reason}`,
+        data: { orderId, status: "cancelled", reason },
+      }));
+
+    if (messages.length === 0) {
+      console.log("No valid Expo push tokens found");
+      return;
+    }
+
+    const chunks = expo.chunkPushNotifications(messages);
+
+    for (const chunk of chunks) {
+      try {
+        await expo.sendPushNotificationsAsync(chunk);
+      } catch (error) {
+        console.error("Error sending cancellation notification chunk:", error);
+      }
+    }
+
+    console.log(`Sent cancellation notifications for order ${orderId}`);
+  } catch (error) {
+    console.error("Error sending order cancelled notification:", error);
+  }
+}
