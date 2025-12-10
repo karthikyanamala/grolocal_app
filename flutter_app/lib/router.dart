@@ -19,6 +19,8 @@ import 'screens/profile/profile_screen.dart';
 import 'screens/profile/addresses_screen.dart';
 import 'screens/profile/add_address_screen.dart';
 import 'screens/admin/admin_screen.dart';
+import 'screens/seed/seed_wallet_screen.dart';
+import 'screens/seed/my_seed_returns_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authState = ref.watch(authProvider);
@@ -129,6 +131,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminScreen(),
+      ),
+      GoRoute(
+        path: '/seed-wallet',
+        builder: (context, state) => const SeedWalletScreen(),
+      ),
+      GoRoute(
+        path: '/seed-returns',
+        builder: (context, state) => const MySeedReturnsScreen(),
       ),
     ],
   );

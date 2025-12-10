@@ -48,6 +48,9 @@ class Order {
   final String? cancelledReason;
   final DateTime? cancelledAt;
   final String? deliveryAssigneeId;
+  final int? totalMangoCount;
+  final int? seedsRedeemed;
+  final double? seedDiscountAmount;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final List<OrderItem>? items;
@@ -67,6 +70,9 @@ class Order {
     this.cancelledReason,
     this.cancelledAt,
     this.deliveryAssigneeId,
+    this.totalMangoCount,
+    this.seedsRedeemed,
+    this.seedDiscountAmount,
     this.createdAt,
     this.updatedAt,
     this.items,
@@ -90,6 +96,11 @@ class Order {
           ? DateTime.parse(json['cancelledAt'] as String) 
           : null,
       deliveryAssigneeId: json['deliveryAssigneeId'] as String?,
+      totalMangoCount: json['totalMangoCount'] as int?,
+      seedsRedeemed: json['seedsRedeemed'] as int?,
+      seedDiscountAmount: json['seedDiscountAmount'] != null 
+          ? double.parse(json['seedDiscountAmount'].toString()) 
+          : null,
       createdAt: json['createdAt'] != null 
           ? DateTime.parse(json['createdAt'] as String) 
           : null,

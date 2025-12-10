@@ -18,6 +18,15 @@ class AppColors {
   static const Color error = Color(0xFFF44336);
   static const Color paymentFailed = Color(0xFFF44336);
   
+  static const Color primary = mangoYellow;
+  static const Color accent = sunsetOrange;
+  static const Color success = farmGreen;
+  static const Color warning = Color(0xFFFFA726);
+  static const Color info = Color(0xFF42A5F5);
+  static const Color background = backgroundRoot;
+  static const Color textDark = textPrimary;
+  static const Color textLight = textSecondary;
+  
   static const Color darkBackground = Color(0xFF1F2123);
   static const Color darkSurface = Color(0xFF2A2C2E);
   static const Color darkTextPrimary = Color(0xFFECEDEE);

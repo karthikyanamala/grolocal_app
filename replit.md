@@ -17,10 +17,10 @@ Preferred communication style: Simple, everyday language.
 ### Completed Scaffolding
 - **Project setup**: Flutter 3.22+ with go_router, flutter_riverpod, dio
 - **Core theme**: `flutter_app/lib/core/theme/app_colors.dart` - Premium mango theme (#FFB800 primary, #FF8C42 accent)
-- **Models**: User, MangoVariety, Society, Address, Order, CartItem - matching backend schema
-- **Services**: ApiService with all backend endpoints, StorageService for local persistence
-- **Providers**: Riverpod providers for auth, cart, mangoes, orders, addresses
-- **Screens**: Onboarding, Auth (phone/OTP/name), Home, Mango Detail, Cart, Checkout, Orders, Order Detail, Profile, Addresses, Admin
+- **Models**: User, MangoVariety, Society, Address, Order, CartItem, SeedWallet, SeedReturn, SeedTransaction - matching backend schema
+- **Services**: ApiService with all backend endpoints including seed wallet/returns, StorageService for local persistence
+- **Providers**: Riverpod providers for auth, cart, mangoes, orders, addresses, seed wallet
+- **Screens**: Onboarding, Auth (phone/OTP/name), Home, Mango Detail, Cart, Checkout, Orders, Order Detail, Profile, Addresses, Admin, Seed Wallet, My Seed Returns
 
 ### Remaining Work
 - Test and validate API connectivity with backend
@@ -36,10 +36,10 @@ flutter_app/
 │   ├── core/
 │   │   ├── theme/app_colors.dart
 │   │   └── constants/ (spacing.dart, api_constants.dart)
-│   ├── models/ (user, mango, society, address, order, cart_item)
+│   ├── models/ (user, mango, society, address, order, cart_item, seed_wallet, seed_return)
 │   ├── services/ (api_service, storage_service)
-│   ├── providers/ (auth, cart, mango, order, address)
-│   ├── screens/ (onboarding, auth, home, cart, orders, profile, admin)
+│   ├── providers/ (auth, cart, mango, order, address, seed_wallet)
+│   ├── screens/ (onboarding, auth, home, cart, orders, profile, admin, seed)
 │   ├── widgets/ (app_button, mango_card, order_status_badge)
 │   ├── router.dart
 │   └── main.dart

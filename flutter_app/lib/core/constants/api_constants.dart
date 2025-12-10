@@ -22,4 +22,6 @@ class ApiConstants {
   
   static const String deliveryStaff = '/api/delivery-staff';
   static const String pushTokens = '/api/push-tokens';
+  static const String seedWallet = '/api/seed-wallet';
+  static const String seedReturns = '/api/seed-returns';
 }

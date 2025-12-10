@@ -5,6 +5,8 @@ import '../models/mango_variety.dart';
 import '../models/society.dart';
 import '../models/address.dart';
 import '../models/order.dart';
+import '../models/seed_wallet.dart';
+import '../models/seed_return.dart';
 
 class ApiService {
   late final Dio _dio;
@@ -222,5 +224,94 @@ class ApiService {
 
   Future<void> deactivatePushToken(String token) async {
     await _dio.delete('${ApiConstants.pushTokens}/$token');
+  }
+
+  Future<SeedWallet?> getSeedWallet(String userId) async {
+    try {
+      final response = await _dio.get('${ApiConstants.seedWallet}/$userId');
+      if (response.data != null) {
+        return SeedWallet.fromJson(response.data);
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Future<List<SeedTransaction>> getSeedTransactions(String userId) async {
+    final response = await _dio.get('${ApiConstants.seedWallet}/$userId/transactions');
+    return (response.data as List)
+        .map((e) => SeedTransaction.fromJson(e))
+        .toList();
+  }
+
+  Future<SeedReturn> requestSeedReturn(String orderId, String userId, int seedCount) async {
+    final response = await _dio.post(
+      ApiConstants.seedReturns,
+      data: {
+        'orderId': orderId,
+        'userId': userId,
+        'requestedSeedCount': seedCount,
+      },
+    );
+    return SeedReturn.fromJson(response.data);
+  }
+
+  Future<SeedReturn?> getOrderSeedReturn(String orderId) async {
+    try {
+      final response = await _dio.get('${ApiConstants.orders}/$orderId/seed-return');
+      if (response.data != null) {
+        return SeedReturn.fromJson(response.data);
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Future<List<SeedReturn>> getUserSeedReturns(String userId) async {
+    final response = await _dio.get('${ApiConstants.seedReturns}/user/$userId');
+    return (response.data as List)
+        .map((e) => SeedReturn.fromJson(e))
+        .toList();
+  }
+
+  Future<List<SeedReturn>> getAllSeedReturns() async {
+    final response = await _dio.get(ApiConstants.seedReturns);
+    return (response.data as List)
+        .map((e) => SeedReturn.fromJson(e))
+        .toList();
+  }
+
+  Future<SeedReturn> updateSeedReturnStatus(String id, String status, {String? collectedBy, int? collectedSeedCount}) async {
+    final data = <String, dynamic>{'status': status};
+    if (collectedBy != null) data['collectedBy'] = collectedBy;
+    if (collectedSeedCount != null) data['collectedSeedCount'] = collectedSeedCount;
+    
+    final response = await _dio.put(
+      '${ApiConstants.seedReturns}/$id/status',
+      data: data,
+    );
+    return SeedReturn.fromJson(response.data);
+  }
+
+  Future<SeedReturn> schedulePickup(String id, DateTime pickupDate) async {
+    final response = await _dio.put(
+      '${ApiConstants.seedReturns}/$id/schedule-pickup',
+      data: {'pickupDate': pickupDate.toIso8601String()},
+    );
+    return SeedReturn.fromJson(response.data);
+  }
+
+  Future<Map<String, dynamic>> redeemSeeds(String userId, int seedCount, String orderId, double amountSaved) async {
+    final response = await _dio.post(
+      '${ApiConstants.seedWallet}/$userId/redeem',
+      data: {
+        'seedCount': seedCount,
+        'orderId': orderId,
+        'amountSaved': amountSaved,
+      },
+    );
+    return response.data;
   }
 }
