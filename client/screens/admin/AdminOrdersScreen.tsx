@@ -29,6 +29,8 @@ interface Order {
   cancelledReason?: string;
   cancelledAt?: string;
   deliveryAssigneeId?: string | null;
+  totalMangoCount?: number | null;
+  mangoCountPerKg?: number | null;
   createdAt: string;
   items?: OrderItem[];
   user?: {
@@ -114,6 +116,9 @@ export default function AdminOrdersScreen() {
   const [cancelReason, setCancelReason] = useState("");
   const [assignModalVisible, setAssignModalVisible] = useState(false);
   const [assignOrderId, setAssignOrderId] = useState<string | null>(null);
+  const [processMangoModalVisible, setProcessMangoModalVisible] = useState(false);
+  const [processMangoOrderId, setProcessMangoOrderId] = useState<string | null>(null);
+  const [mangoCountPerKg, setMangoCountPerKg] = useState("");
 
   const { data: orders = [], isLoading, refetch, isRefetching } = useQuery<Order[]>({
     queryKey: ["/api/orders", filterStatus],
@@ -171,6 +176,23 @@ export default function AdminOrdersScreen() {
     },
   });
 
+  const processMangoMutation = useMutation({
+    mutationFn: async ({ orderId, mangoCount }: { orderId: string; mangoCount: number }) => {
+      const response = await apiRequest("PUT", `/api/orders/${orderId}/process-mangoes`, { mangoCountPerKg: mangoCount });
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      setProcessMangoModalVisible(false);
+      setProcessMangoOrderId(null);
+      setMangoCountPerKg("");
+      Alert.alert("Order Confirmed", "Mango count recorded and order confirmed successfully.");
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to process mango count.");
+    },
+  });
+
   const filteredOrders = useMemo(() => {
     let result = orders;
     
@@ -194,6 +216,21 @@ export default function AdminOrdersScreen() {
     setCancelOrderId(orderId);
     setCancelReason("");
     setCancelModalVisible(true);
+  };
+
+  const openProcessMangoModal = (orderId: string) => {
+    setProcessMangoOrderId(orderId);
+    setMangoCountPerKg("");
+    setProcessMangoModalVisible(true);
+  };
+
+  const handleProcessMango = () => {
+    const count = parseInt(mangoCountPerKg, 10);
+    if (!processMangoOrderId || !count || count < 1 || count > 20) {
+      Alert.alert("Invalid Count", "Please enter a valid mango count between 1 and 20.");
+      return;
+    }
+    processMangoMutation.mutate({ orderId: processMangoOrderId, mangoCount: count });
   };
 
   const handleCancelOrder = () => {
@@ -334,6 +371,26 @@ export default function AdminOrdersScreen() {
                     </ThemedText>
                   </View>
                 ))}
+                {order.totalMangoCount ? (
+                  <View style={[styles.mangoCountBadge, { backgroundColor: Colors.light.success + "20" }]}>
+                    <Feather name="package" size={14} color={Colors.light.success} />
+                    <ThemedText style={[styles.mangoCountText, { color: Colors.light.success }]}>
+                      {order.totalMangoCount} mangoes ({order.mangoCountPerKg} per kg)
+                    </ThemedText>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {(order.status === "pending" || order.status === "payment_pending") && !order.totalMangoCount ? (
+              <View style={styles.section}>
+                <Pressable
+                  onPress={() => openProcessMangoModal(order.id)}
+                  style={[styles.processButton, { backgroundColor: Colors.light.success }]}
+                >
+                  <Feather name="check-circle" size={18} color="#FFFFFF" />
+                  <ThemedText style={styles.processButtonText}>Process and Confirm Order</ThemedText>
+                </Pressable>
               </View>
             ) : null}
 
@@ -595,6 +652,99 @@ export default function AdminOrdersScreen() {
             >
               <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
             </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={processMangoModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setProcessMangoModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]}>
+            <View style={styles.modalHeader}>
+              <Feather name="package" size={32} color={Colors.light.success} />
+              <ThemedText style={styles.modalTitle}>Process Mangoes</ThemedText>
+            </View>
+            <ThemedText style={styles.modalSubtitle}>
+              Enter how many mangoes are in 1 kg for this order. This helps track seed returns.
+            </ThemedText>
+            <View style={styles.mangoInputContainer}>
+              <ThemedText style={styles.mangoInputLabel}>Mangoes per kg:</ThemedText>
+              <View style={styles.mangoCountPicker}>
+                {[3, 4, 5, 6, 7, 8].map((count) => (
+                  <Pressable
+                    key={count}
+                    onPress={() => setMangoCountPerKg(count.toString())}
+                    style={[
+                      styles.mangoCountOption,
+                      { 
+                        backgroundColor: mangoCountPerKg === count.toString() 
+                          ? Colors.light.success 
+                          : theme.backgroundSecondary 
+                      },
+                    ]}
+                  >
+                    <ThemedText
+                      style={[
+                        styles.mangoCountOptionText,
+                        { color: mangoCountPerKg === count.toString() ? "#FFFFFF" : theme.text },
+                      ]}
+                    >
+                      {count}
+                    </ThemedText>
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput
+                value={mangoCountPerKg}
+                onChangeText={setMangoCountPerKg}
+                placeholder="Or type a number (1-20)"
+                placeholderTextColor={theme.textSecondary}
+                keyboardType="number-pad"
+                style={[
+                  styles.mangoInput,
+                  { backgroundColor: theme.backgroundSecondary, color: theme.text },
+                ]}
+              />
+            </View>
+            {mangoCountPerKg ? (
+              <View style={[styles.previewBox, { backgroundColor: Colors.light.primary + "20" }]}>
+                <ThemedText style={styles.previewText}>
+                  Total order: {(() => {
+                    const order = orders.find(o => o.id === processMangoOrderId);
+                    const totalKg = order?.items?.reduce((sum, item) => sum + item.quantity, 0) || 0;
+                    const count = parseInt(mangoCountPerKg, 10) || 0;
+                    return `${totalKg} kg = ${totalKg * count} mangoes`;
+                  })()}
+                </ThemedText>
+              </View>
+            ) : null}
+            <View style={styles.modalButtons}>
+              <Pressable
+                onPress={() => setProcessMangoModalVisible(false)}
+                style={[styles.modalButton, { backgroundColor: theme.backgroundSecondary }]}
+              >
+                <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={handleProcessMango}
+                disabled={processMangoMutation.isPending || !mangoCountPerKg}
+                style={[
+                  styles.modalButton,
+                  { 
+                    backgroundColor: Colors.light.success, 
+                    opacity: processMangoMutation.isPending || !mangoCountPerKg ? 0.5 : 1 
+                  },
+                ]}
+              >
+                <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>
+                  {processMangoMutation.isPending ? "Processing..." : "Confirm Order"}
+                </ThemedText>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -910,5 +1060,75 @@ const styles = StyleSheet.create({
   staffPhone: {
     fontSize: 12,
     opacity: 0.7,
+  },
+  mangoCountBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    marginTop: Spacing.sm,
+  },
+  mangoCountText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  processButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    gap: Spacing.sm,
+  },
+  processButtonText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  modalHeader: {
+    alignItems: "center",
+    marginBottom: Spacing.md,
+  },
+  mangoInputContainer: {
+    marginBottom: Spacing.lg,
+  },
+  mangoInputLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    marginBottom: Spacing.sm,
+  },
+  mangoCountPicker: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  mangoCountOption: {
+    width: 48,
+    height: 48,
+    borderRadius: BorderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mangoCountOptionText: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  mangoInput: {
+    borderRadius: BorderRadius.sm,
+    padding: Spacing.md,
+    fontSize: 16,
+    textAlign: "center",
+  },
+  previewBox: {
+    padding: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    marginBottom: Spacing.lg,
+    alignItems: "center",
+  },
+  previewText: {
+    fontSize: 16,
+    fontWeight: "600",
   },
 });

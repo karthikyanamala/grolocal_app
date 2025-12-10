@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { View, StyleSheet, ScrollView, Pressable, ActivityIndicator, Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -13,7 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCart } from "@/contexts/CartContext";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
-import { apiRequest, getApiUrl } from "@/lib/query-client";
+import { apiRequest } from "@/lib/query-client";
 
 interface Address {
   id: string;
@@ -23,6 +23,15 @@ interface Address {
   doorNumber: string;
   landmark: string | null;
   isDefault: boolean | null;
+}
+
+interface SeedWallet {
+  id: string;
+  userId: string;
+  availableSeeds: number;
+  totalSeedsCollected: number;
+  totalSeedsRedeemed: number;
+  totalAmountSaved: string;
 }
 
 type PaymentMethod = "cod" | "razorpay";
@@ -39,11 +48,30 @@ export default function CheckoutScreen() {
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("razorpay");
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [appliedSeeds, setAppliedSeeds] = useState(0);
 
   const { data: addresses = [], isLoading: addressesLoading } = useQuery<Address[]>({
     queryKey: ["/api/addresses", user?.id],
     enabled: !!user?.id,
   });
+
+  const { data: seedWallet } = useQuery<SeedWallet | null>({
+    queryKey: ["/api/seed-wallet", user?.id],
+    enabled: !!user?.id,
+  });
+
+  const totalKg = items.reduce((sum, item) => sum + item.quantity, 0);
+  const maxRedeemableSeeds = Math.min(seedWallet?.availableSeeds || 0, totalKg);
+  const avgPricePerKg = totalKg > 0 ? totalAmount / totalKg : 0;
+  const maxDiscount = totalAmount * 0.20;
+  const clampedAppliedSeeds = Math.min(appliedSeeds, maxRedeemableSeeds);
+  const seedDiscount = Math.min(clampedAppliedSeeds * avgPricePerKg * 0.20, maxDiscount);
+
+  useEffect(() => {
+    if (appliedSeeds > maxRedeemableSeeds) {
+      setAppliedSeeds(maxRedeemableSeeds);
+    }
+  }, [maxRedeemableSeeds, appliedSeeds]);
 
   const createOrderMutation = useMutation({
     mutationFn: async (data: any) => {
@@ -54,6 +82,8 @@ export default function CheckoutScreen() {
       await clearCart();
       queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/seed-wallet", user?.id] });
+      setAppliedSeeds(0);
       navigation.reset({
         index: 0,
         routes: [{ name: "Main" }, { name: "OrderConfirmation", params: { orderId: order.id } }],
@@ -65,7 +95,7 @@ export default function CheckoutScreen() {
   });
 
   const deliveryFee = 50;
-  const grandTotal = totalAmount + deliveryFee;
+  const grandTotal = totalAmount + deliveryFee - seedDiscount;
 
   const selectedAddress = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
 
@@ -91,6 +121,8 @@ export default function CheckoutScreen() {
         deliveryFee: deliveryFee.toFixed(2),
         paymentMethod: "razorpay",
         items: orderItems,
+        seedsRedeemed: clampedAppliedSeeds,
+        seedDiscount: seedDiscount.toFixed(2),
       });
       const order = await orderResponse.json();
 
@@ -206,6 +238,8 @@ export default function CheckoutScreen() {
         deliveryFee: deliveryFee.toFixed(2),
         paymentMethod: "cod",
         items: orderItems,
+        seedsRedeemed: clampedAppliedSeeds,
+        seedDiscount: seedDiscount.toFixed(2),
       });
     }
   };
@@ -300,12 +334,101 @@ export default function CheckoutScreen() {
               <ThemedText style={styles.summaryLabel}>Delivery Fee</ThemedText>
               <ThemedText style={styles.summaryValue}>Rs. {deliveryFee.toFixed(2)}</ThemedText>
             </View>
+            {appliedSeeds > 0 ? (
+              <View style={styles.summaryRow}>
+                <ThemedText style={[styles.summaryLabel, { color: Colors.light.success }]}>
+                  Seed Discount ({appliedSeeds} seeds)
+                </ThemedText>
+                <ThemedText style={[styles.summaryValue, { color: Colors.light.success }]}>
+                  - Rs. {seedDiscount.toFixed(2)}
+                </ThemedText>
+              </View>
+            ) : null}
             <View style={[styles.summaryRow, styles.totalRow]}>
               <ThemedText style={styles.totalLabel}>Total</ThemedText>
               <ThemedText style={styles.totalValue}>Rs. {grandTotal.toFixed(2)}</ThemedText>
             </View>
           </View>
         </View>
+
+        {maxRedeemableSeeds > 0 ? (
+          <View style={styles.section}>
+            <ThemedText style={styles.sectionTitle}>Seed Wallet</ThemedText>
+            <View style={[styles.seedWalletCard, { backgroundColor: Colors.light.success + "15" }]}>
+              <View style={styles.seedWalletHeader}>
+                <View style={styles.seedWalletIconContainer}>
+                  <Feather name="sun" size={20} color={Colors.light.success} />
+                </View>
+                <View style={styles.seedWalletInfo}>
+                  <ThemedText style={styles.seedWalletBalance}>
+                    {seedWallet?.availableSeeds || 0} seeds available
+                  </ThemedText>
+                  <ThemedText style={styles.seedWalletHint}>
+                    1 seed = 20% off on 1 kg (max {maxRedeemableSeeds} for this order)
+                  </ThemedText>
+                </View>
+              </View>
+              
+              {appliedSeeds > 0 ? (
+                <View style={styles.appliedSeedsRow}>
+                  <View style={styles.appliedSeedsInfo}>
+                    <ThemedText style={styles.appliedSeedsText}>
+                      Using {appliedSeeds} seeds
+                    </ThemedText>
+                    <ThemedText style={styles.appliedSeedsSaving}>
+                      Saving Rs. {seedDiscount.toFixed(2)}
+                    </ThemedText>
+                  </View>
+                  <Pressable
+                    onPress={() => setAppliedSeeds(0)}
+                    style={({ pressed }) => [
+                      styles.removeSeedsButton,
+                      { opacity: pressed ? 0.7 : 1 },
+                    ]}
+                  >
+                    <Feather name="x" size={16} color={Colors.light.error} />
+                    <ThemedText style={styles.removeSeedsText}>Remove</ThemedText>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.seedRedeemControls}>
+                  <View style={styles.seedCounterContainer}>
+                    <Pressable
+                      onPress={() => setAppliedSeeds(Math.max(0, appliedSeeds - 1))}
+                      disabled={appliedSeeds === 0}
+                      style={({ pressed }) => [
+                        styles.seedCounterButton,
+                        { opacity: pressed || appliedSeeds === 0 ? 0.5 : 1 },
+                      ]}
+                    >
+                      <Feather name="minus" size={18} color={Colors.light.success} />
+                    </Pressable>
+                    <ThemedText style={styles.seedCounterValue}>{appliedSeeds}</ThemedText>
+                    <Pressable
+                      onPress={() => setAppliedSeeds(Math.min(maxRedeemableSeeds, appliedSeeds + 1))}
+                      disabled={appliedSeeds >= maxRedeemableSeeds}
+                      style={({ pressed }) => [
+                        styles.seedCounterButton,
+                        { opacity: pressed || appliedSeeds >= maxRedeemableSeeds ? 0.5 : 1 },
+                      ]}
+                    >
+                      <Feather name="plus" size={18} color={Colors.light.success} />
+                    </Pressable>
+                  </View>
+                  <Pressable
+                    onPress={() => setAppliedSeeds(maxRedeemableSeeds)}
+                    style={({ pressed }) => [
+                      styles.applyMaxButton,
+                      { opacity: pressed ? 0.8 : 1 },
+                    ]}
+                  >
+                    <ThemedText style={styles.applyMaxText}>Apply Max ({maxRedeemableSeeds})</ThemedText>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.section}>
           <ThemedText style={styles.sectionTitle}>Payment Method</ThemedText>
@@ -613,5 +736,98 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     marginRight: Spacing.sm,
+  },
+  seedWalletCard: {
+    borderRadius: BorderRadius.md,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Colors.light.success + "30",
+  },
+  seedWalletHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: Spacing.md,
+  },
+  seedWalletIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.light.success + "20",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: Spacing.md,
+  },
+  seedWalletInfo: {
+    flex: 1,
+  },
+  seedWalletBalance: {
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  seedWalletHint: {
+    fontSize: 12,
+    opacity: 0.7,
+    marginTop: 2,
+  },
+  appliedSeedsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: Colors.light.success + "20",
+    padding: Spacing.md,
+    borderRadius: BorderRadius.sm,
+  },
+  appliedSeedsInfo: {},
+  appliedSeedsText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: Colors.light.success,
+  },
+  appliedSeedsSaving: {
+    fontSize: 12,
+    color: Colors.light.success,
+    marginTop: 2,
+  },
+  removeSeedsButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  removeSeedsText: {
+    color: Colors.light.error,
+    fontSize: 13,
+  },
+  seedRedeemControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  seedCounterContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.success,
+    borderRadius: BorderRadius.sm,
+    overflow: "hidden",
+  },
+  seedCounterButton: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  seedCounterValue: {
+    fontSize: 16,
+    fontWeight: "600",
+    paddingHorizontal: Spacing.lg,
+  },
+  applyMaxButton: {
+    backgroundColor: Colors.light.success,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+  },
+  applyMaxText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "600",
   },
 });

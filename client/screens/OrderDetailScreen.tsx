@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, Platform } from "react-native";
+import { View, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, Platform, Modal, TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRoute, RouteProp, useNavigation } from "@react-navigation/native";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -13,6 +13,10 @@ import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
 import { apiRequest, getApiUrl } from "@/lib/query-client";
 import { useAuth } from "@/contexts/AuthContext";
+
+function getBaseUrl() {
+  return getApiUrl();
+}
 
 type OrderDetailRouteProp = RouteProp<RootStackParamList, "OrderDetail">;
 
@@ -32,6 +36,16 @@ interface Order {
   deliveryFee: string | null;
   createdAt: string;
   items: OrderItem[];
+  totalMangoCount?: number;
+  seedsReturned?: boolean;
+}
+
+interface SeedReturn {
+  id: string;
+  orderId: string;
+  status: string;
+  requestedSeedCount: number;
+  collectedSeedCount?: number;
 }
 
 const ORDER_STATUS_STEPS = [
@@ -69,10 +83,55 @@ export default function OrderDetailScreen() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [isRetrying, setIsRetrying] = useState(false);
+  const [seedReturnModalVisible, setSeedReturnModalVisible] = useState(false);
+  const [seedCountToReturn, setSeedCountToReturn] = useState("");
 
   const { data: order, isLoading, refetch } = useQuery<Order>({
     queryKey: ["/api/orders", orderId],
   });
+
+  const { data: seedReturn } = useQuery<SeedReturn | null>({
+    queryKey: ["/api/orders", orderId, "seed-return"],
+    enabled: !!orderId,
+  });
+
+  const requestSeedReturnMutation = useMutation({
+    mutationFn: async (seedCount: number) => {
+      const response = await apiRequest("POST", `/api/orders/${orderId}/seed-return`, {
+        userId: user?.id,
+        seedCount,
+      });
+      return response.json();
+    },
+    onSuccess: () => {
+      setSeedReturnModalVisible(false);
+      setSeedCountToReturn("");
+      Alert.alert(
+        "Seed Return Requested",
+        "Your seed return request has been submitted. Our team will pick up the seeds from your address soon."
+      );
+      queryClient.invalidateQueries({ queryKey: ["/api/orders", orderId, "seed-return"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders", orderId] });
+    },
+    onError: () => {
+      Alert.alert("Error", "Failed to request seed return. Please try again.");
+    },
+  });
+
+  const handleSeedReturnRequest = () => {
+    const count = parseInt(seedCountToReturn, 10);
+    const maxSeeds = order?.totalMangoCount || 0;
+    if (isNaN(count) || count < 1 || count > maxSeeds) {
+      Alert.alert("Invalid Count", `Please enter a valid seed count between 1 and ${maxSeeds}.`);
+      return;
+    }
+    requestSeedReturnMutation.mutate(count);
+  };
+
+  const closeSeedReturnModal = () => {
+    setSeedReturnModalVisible(false);
+    setSeedCountToReturn("");
+  };
 
   const retryPaymentMutation = useMutation({
     mutationFn: async () => {
@@ -320,6 +379,67 @@ export default function OrderDetailScreen() {
           </View>
         </View>
 
+        {order.status === "delivered" && order.totalMangoCount && order.totalMangoCount > 0 ? (
+          <View style={styles.section}>
+            <ThemedText style={styles.sectionTitle}>Seed Return</ThemedText>
+            {seedReturn ? (
+              <View style={[styles.seedReturnCard, { backgroundColor: Colors.light.success + "15" }]}>
+                <View style={styles.seedReturnHeader}>
+                  <View style={styles.seedReturnIconContainer}>
+                    <Feather name="sun" size={24} color={Colors.light.success} />
+                  </View>
+                  <View style={styles.seedReturnInfo}>
+                    <ThemedText style={styles.seedReturnTitle}>
+                      {seedReturn.status === "collected" ? "Seeds Collected" : 
+                       seedReturn.status === "picked_up" ? "Pickup in Progress" : "Return Requested"}
+                    </ThemedText>
+                    <ThemedText style={styles.seedReturnCount}>
+                      {seedReturn.collectedSeedCount || seedReturn.requestedSeedCount} seeds
+                    </ThemedText>
+                  </View>
+                </View>
+                <ThemedText style={styles.seedReturnStatus}>
+                  {seedReturn.status === "collected" 
+                    ? "Your seeds have been collected and credited to your Seed Wallet!"
+                    : seedReturn.status === "picked_up"
+                    ? "Our team is on the way to collect your seeds."
+                    : "Our team will pick up your seeds soon."}
+                </ThemedText>
+              </View>
+            ) : (
+              <View style={[styles.seedReturnCard, { backgroundColor: theme.cardBackground }]}>
+                <View style={styles.seedReturnHeader}>
+                  <View style={[styles.seedReturnIconContainer, { backgroundColor: Colors.light.primary + "20" }]}>
+                    <Feather name="sun" size={24} color={Colors.light.primary} />
+                  </View>
+                  <View style={styles.seedReturnInfo}>
+                    <ThemedText style={styles.seedReturnTitle}>Return Your Seeds</ThemedText>
+                    <ThemedText style={styles.seedReturnHint}>
+                      You have {order.totalMangoCount} seeds to return
+                    </ThemedText>
+                  </View>
+                </View>
+                <ThemedText style={styles.seedReturnDescription}>
+                  Return your mango seeds and earn 20% off on future orders. Each seed helps plant a new mango tree!
+                </ThemedText>
+                <Pressable
+                  onPress={() => {
+                    setSeedCountToReturn(String(order.totalMangoCount || 0));
+                    setSeedReturnModalVisible(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.requestSeedReturnButton,
+                    { opacity: pressed ? 0.8 : 1 },
+                  ]}
+                >
+                  <Feather name="gift" size={16} color="#FFFFFF" />
+                  <ThemedText style={styles.requestSeedReturnText}>Request Pickup</ThemedText>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        ) : null}
+
         <View style={styles.helpSection}>
           <Feather name="help-circle" size={20} color={Colors.light.accent} />
           <ThemedText style={styles.helpText}>
@@ -327,6 +447,61 @@ export default function OrderDetailScreen() {
           </ThemedText>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={seedReturnModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeSeedReturnModal}
+      >
+        <Pressable style={styles.modalOverlay} onPress={closeSeedReturnModal}>
+          <Pressable style={[styles.modalContent, { backgroundColor: theme.backgroundDefault }]} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Feather name="sun" size={32} color={Colors.light.success} />
+              <ThemedText style={styles.modalTitle}>Return Seeds</ThemedText>
+            </View>
+            <ThemedText style={styles.modalSubtitle}>
+              How many seeds are you returning? Maximum {order?.totalMangoCount || 0} seeds from this order.
+            </ThemedText>
+            <View style={styles.seedInputContainer}>
+              <ThemedText style={styles.seedInputLabel}>Seed count:</ThemedText>
+              <TextInput
+                style={[styles.seedInput, { color: theme.textPrimary, backgroundColor: theme.backgroundSecondary }]}
+                value={seedCountToReturn}
+                onChangeText={setSeedCountToReturn}
+                keyboardType="number-pad"
+                placeholder="Enter seed count"
+                placeholderTextColor={theme.textSecondary}
+              />
+            </View>
+            <View style={styles.modalButtons}>
+              <Pressable
+                onPress={closeSeedReturnModal}
+                style={[styles.modalButton, { backgroundColor: theme.backgroundSecondary }]}
+              >
+                <ThemedText style={styles.modalButtonText}>Cancel</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={handleSeedReturnRequest}
+                disabled={requestSeedReturnMutation.isPending || !seedCountToReturn}
+                style={[
+                  styles.modalButton,
+                  { 
+                    backgroundColor: Colors.light.success,
+                    opacity: requestSeedReturnMutation.isPending || !seedCountToReturn ? 0.5 : 1,
+                  },
+                ]}
+              >
+                {requestSeedReturnMutation.isPending ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>Submit</ThemedText>
+                )}
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ThemedView>
   );
 }
@@ -552,5 +727,123 @@ const styles = StyleSheet.create({
     marginLeft: Spacing.md,
     flex: 1,
     opacity: 0.8,
+  },
+  seedReturnCard: {
+    padding: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.light.success + "30",
+    ...Shadows.card,
+  },
+  seedReturnHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: Spacing.md,
+  },
+  seedReturnIconContainer: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.light.success + "20",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: Spacing.md,
+  },
+  seedReturnInfo: {
+    flex: 1,
+  },
+  seedReturnTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  seedReturnCount: {
+    fontSize: 14,
+    color: Colors.light.success,
+    fontWeight: "600",
+  },
+  seedReturnHint: {
+    fontSize: 13,
+    opacity: 0.7,
+  },
+  seedReturnStatus: {
+    fontSize: 14,
+    opacity: 0.8,
+    lineHeight: 20,
+  },
+  seedReturnDescription: {
+    fontSize: 14,
+    opacity: 0.8,
+    lineHeight: 20,
+    marginBottom: Spacing.lg,
+  },
+  requestSeedReturnButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.light.success,
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    gap: Spacing.sm,
+  },
+  requestSeedReturnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: Spacing.lg,
+  },
+  modalContent: {
+    width: "100%",
+    maxWidth: 400,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.xl,
+  },
+  modalHeader: {
+    alignItems: "center",
+    marginBottom: Spacing.lg,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    marginTop: Spacing.sm,
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    opacity: 0.7,
+    textAlign: "center",
+    marginBottom: Spacing.lg,
+    lineHeight: 20,
+  },
+  seedInputContainer: {
+    marginBottom: Spacing.lg,
+  },
+  seedInputLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    marginBottom: Spacing.sm,
+  },
+  seedInput: {
+    borderRadius: BorderRadius.sm,
+    padding: Spacing.md,
+    fontSize: 16,
+  },
+  modalButtons: {
+    flexDirection: "row",
+    gap: Spacing.md,
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    alignItems: "center",
+  },
+  modalButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
   },
 });

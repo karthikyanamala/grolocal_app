@@ -258,7 +258,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/orders", async (req, res) => {
     try {
-      const { items, paymentMethod = "cod", ...orderData } = req.body;
+      const { items, paymentMethod = "cod", seedsRedeemed = 0, seedDiscount = "0", ...orderData } = req.body;
+      
+      const totalKg = items.reduce((sum: number, item: any) => sum + (item.quantity || 0), 0);
+      const subtotal = items.reduce((sum: number, item: any) => sum + (item.quantity * parseFloat(item.pricePerKg || 0)), 0);
+      
+      let validatedSeedsRedeemed = Math.max(0, Math.floor(seedsRedeemed));
+      let validatedSeedDiscount = 0;
+      
+      if (validatedSeedsRedeemed > 0 && orderData.userId) {
+        const wallet = await storage.getSeedWallet(orderData.userId);
+        const availableSeeds = wallet?.availableSeeds || 0;
+        const maxRedeemable = Math.min(availableSeeds, totalKg);
+        validatedSeedsRedeemed = Math.min(validatedSeedsRedeemed, maxRedeemable);
+        
+        const avgPricePerKg = totalKg > 0 ? subtotal / totalKg : 0;
+        const maxDiscount = subtotal * 0.20;
+        validatedSeedDiscount = Math.min(validatedSeedsRedeemed * avgPricePerKg * 0.20, maxDiscount);
+      }
+      
       const order = await storage.createOrder({
         ...orderData,
         paymentMethod,
@@ -270,8 +288,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.createOrderItem({ ...item, orderId: order.id });
       }
       
+      if (validatedSeedsRedeemed > 0 && orderData.userId) {
+        try {
+          await storage.redeemSeeds(
+            orderData.userId,
+            validatedSeedsRedeemed,
+            order.id,
+            validatedSeedDiscount
+          );
+        } catch (redeemError) {
+          console.error("Seed redemption error:", redeemError);
+        }
+      }
+      
       const createdItems = await storage.getOrderItems(order.id);
-      res.json({ ...order, items: createdItems });
+      res.json({ 
+        ...order, 
+        items: createdItems,
+        seedsRedeemed: validatedSeedsRedeemed,
+        seedDiscount: validatedSeedDiscount.toFixed(2),
+      });
     } catch (error) {
       console.error("Create order error:", error);
       res.status(500).json({ error: "Failed to create order" });

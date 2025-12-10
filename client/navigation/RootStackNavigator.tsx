@@ -17,6 +17,7 @@ import SocietySelectionScreen from "@/screens/SocietySelectionScreen";
 import AddressFormScreen from "@/screens/AddressFormScreen";
 import ManageAddressesScreen from "@/screens/ManageAddressesScreen";
 import RazorpayCheckoutScreen from "@/screens/RazorpayCheckoutScreen";
+import SeedWalletScreen from "@/screens/SeedWalletScreen";
 
 const ONBOARDING_COMPLETE_KEY = "@grolocal_onboarding_complete";
 
@@ -35,6 +36,7 @@ export type RootStackParamList = {
   ManageAddresses: undefined;
   OrderConfirmation: { orderId: string };
   OrderDetail: { orderId: string };
+  SeedWallet: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -146,6 +148,11 @@ export default function RootStackNavigator() {
             name="OrderDetail"
             component={OrderDetailScreen}
             options={{ headerTitle: "Order Details" }}
+          />
+          <Stack.Screen
+            name="SeedWallet"
+            component={SeedWalletScreen}
+            options={{ headerShown: false }}
           />
         </>
       )}

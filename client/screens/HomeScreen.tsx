@@ -179,6 +179,43 @@ export default function HomeScreen() {
         </View>
       </View>
 
+      <Pressable 
+        onPress={() => navigation.navigate("SeedWallet")}
+        style={({ pressed }) => [styles.sustainabilityBanner, { opacity: pressed ? 0.9 : 1 }]}
+      >
+        <LinearGradient
+          colors={["#4CAF50", "#2E7D32"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.sustainabilityGradient}
+        >
+          <View style={styles.sustainabilityHeader}>
+            <View style={styles.sustainabilityIconContainer}>
+              <Feather name="sun" size={24} color="#FFFFFF" />
+            </View>
+            <View style={styles.sustainabilityHeaderText}>
+              <ThemedText style={styles.sustainabilityTitle}>Your Purchase, Double Impact</ThemedText>
+              <ThemedText style={styles.sustainabilitySubtitle}>1 Seed Returned = 1 New Tree Planted</ThemedText>
+            </View>
+            <Feather name="chevron-right" size={20} color="#FFFFFF" />
+          </View>
+          <View style={styles.sustainabilityPoints}>
+            <View style={styles.sustainabilityPoint}>
+              <Feather name="users" size={16} color="#FFFFFF" />
+              <ThemedText style={styles.sustainabilityPointText}>
+                Support the Grower - Buy fresh, fair-priced mangoes
+              </ThemedText>
+            </View>
+            <View style={styles.sustainabilityPoint}>
+              <Feather name="gift" size={16} color="#FFFFFF" />
+              <ThemedText style={styles.sustainabilityPointText}>
+                Help Raise Trees - Return seeds to plant new saplings
+              </ThemedText>
+            </View>
+          </View>
+        </LinearGradient>
+      </Pressable>
+
       <ThemedText style={[styles.sectionTitle, { marginTop: Spacing.xl, marginHorizontal: Spacing.lg }]}>
         Our Mango Collection
       </ThemedText>
@@ -406,5 +443,54 @@ const styles = StyleSheet.create({
     fontSize: 14,
     opacity: 0.7,
     marginTop: Spacing.sm,
+  },
+  sustainabilityBanner: {
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.lg,
+    borderRadius: BorderRadius.lg,
+    overflow: "hidden",
+  },
+  sustainabilityGradient: {
+    padding: Spacing.lg,
+  },
+  sustainabilityHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: Spacing.md,
+  },
+  sustainabilityIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: Spacing.md,
+  },
+  sustainabilityHeaderText: {
+    flex: 1,
+  },
+  sustainabilityTitle: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  sustainabilitySubtitle: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 12,
+    marginTop: 2,
+  },
+  sustainabilityPoints: {
+    gap: Spacing.sm,
+  },
+  sustainabilityPoint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  sustainabilityPointText: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 13,
+    flex: 1,
   },
 });
