@@ -1,15 +1,18 @@
-import React from "react";
-import { View, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import React, { useState } from "react";
+import { View, StyleSheet, ScrollView, ActivityIndicator, Pressable, Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRoute, RouteProp } from "@react-navigation/native";
+import { useRoute, RouteProp, useNavigation } from "@react-navigation/native";
 import { useHeaderHeight } from "@react-navigation/elements";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Feather } from "@expo/vector-icons";
+import * as WebBrowser from "expo-web-browser";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
+import { apiRequest, getApiUrl } from "@/lib/query-client";
+import { useAuth } from "@/contexts/AuthContext";
 
 type OrderDetailRouteProp = RouteProp<RootStackParamList, "OrderDetail">;
 
@@ -23,13 +26,15 @@ interface OrderItem {
 interface Order {
   id: string;
   status: string;
+  paymentMethod?: string;
+  paymentStatus?: string;
   totalAmount: string;
   deliveryFee: string | null;
   createdAt: string;
   items: OrderItem[];
 }
 
-const STATUS_STEPS = [
+const ORDER_STATUS_STEPS = [
   { key: "order_placed", label: "Order Placed", icon: "check-circle" as const },
   { key: "processing", label: "Processing", icon: "package" as const },
   { key: "out_for_delivery", label: "Out for Delivery", icon: "truck" as const },
@@ -50,15 +55,52 @@ function getStepStatus(currentStatus: string, stepKey: string): "completed" | "c
   return "pending";
 }
 
+function isPaymentPendingOrFailed(status: string): boolean {
+  return status === "payment_pending" || status === "payment_failed";
+}
+
 export default function OrderDetailScreen() {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const route = useRoute<OrderDetailRouteProp>();
+  const navigation = useNavigation();
   const { orderId } = route.params;
   const { theme } = useTheme();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [isRetrying, setIsRetrying] = useState(false);
 
-  const { data: order, isLoading } = useQuery<Order>({
+  const { data: order, isLoading, refetch } = useQuery<Order>({
     queryKey: ["/api/orders", orderId],
+  });
+
+  const retryPaymentMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", `/api/orders/${orderId}/retry-payment`, {});
+      return response.json();
+    },
+    onSuccess: async (data) => {
+      const checkoutUrl = new URL("/razorpay-checkout", getApiUrl());
+      checkoutUrl.searchParams.set("orderId", data.id);
+      checkoutUrl.searchParams.set("amount", data.amount.toString());
+      checkoutUrl.searchParams.set("keyId", data.keyId);
+      checkoutUrl.searchParams.set("appOrderId", orderId);
+      checkoutUrl.searchParams.set("phone", user?.phone || "");
+      checkoutUrl.searchParams.set("name", encodeURIComponent(user?.name || ""));
+      
+      setIsRetrying(true);
+      await WebBrowser.openBrowserAsync(checkoutUrl.toString());
+      setIsRetrying(false);
+      
+      queryClient.invalidateQueries({ queryKey: ["/api/orders", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders/user", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["/api/orders"] });
+      refetch();
+    },
+    onError: (error) => {
+      Alert.alert("Error", "Failed to retry payment. Please try again.");
+      console.error("Retry payment error:", error);
+    },
   });
 
   const formatDate = (dateString: string) => {
@@ -70,6 +112,10 @@ export default function OrderDetailScreen() {
       hour: "2-digit",
       minute: "2-digit",
     });
+  };
+
+  const handleRetryPayment = () => {
+    retryPaymentMutation.mutate();
   };
 
   if (isLoading) {
@@ -88,6 +134,12 @@ export default function OrderDetailScreen() {
     );
   }
 
+  const paymentMethod = order.paymentMethod || "cod";
+  const paymentStatus = order.paymentStatus || "pending";
+  const isRazorpay = paymentMethod === "razorpay";
+  const needsPayment = isRazorpay && isPaymentPendingOrFailed(order.status);
+  const isPaymentFailed = order.status === "payment_failed";
+
   return (
     <ThemedView style={styles.container}>
       <ScrollView
@@ -103,60 +155,138 @@ export default function OrderDetailScreen() {
             <ThemedText style={styles.orderId}>#{order.id.slice(-8).toUpperCase()}</ThemedText>
           </View>
           <ThemedText style={styles.orderDate}>{formatDate(order.createdAt)}</ThemedText>
-        </View>
-
-        <View style={styles.section}>
-          <ThemedText style={styles.sectionTitle}>Order Status</ThemedText>
-          <View style={[styles.timelineCard, { backgroundColor: theme.cardBackground }]}>
-            {STATUS_STEPS.map((step, index) => {
-              const status = getStepStatus(order.status, step.key);
-              const isLast = index === STATUS_STEPS.length - 1;
-
-              return (
-                <View key={step.key} style={styles.timelineStep}>
-                  <View style={styles.timelineLeft}>
-                    <View
-                      style={[
-                        styles.stepCircle,
-                        status === "completed" && styles.stepCompleted,
-                        status === "current" && styles.stepCurrent,
-                      ]}
-                    >
-                      {status === "completed" ? (
-                        <Feather name="check" size={14} color="#FFFFFF" />
-                      ) : (
-                        <Feather
-                          name={step.icon}
-                          size={14}
-                          color={status === "current" ? "#FFFFFF" : theme.textSecondary}
-                        />
-                      )}
-                    </View>
-                    {!isLast ? (
-                      <View
-                        style={[
-                          styles.stepLine,
-                          { backgroundColor: status === "completed" ? Colors.light.success : theme.border },
-                        ]}
-                      />
-                    ) : null}
-                  </View>
-                  <View style={styles.stepContent}>
-                    <ThemedText
-                      style={[
-                        styles.stepLabel,
-                        status === "pending" && { opacity: 0.5 },
-                        status === "current" && { fontWeight: "600" },
-                      ]}
-                    >
-                      {step.label}
-                    </ThemedText>
-                  </View>
-                </View>
-              );
-            })}
+          
+          <View style={styles.paymentInfoRow}>
+            <View style={[styles.paymentMethodBadge, { backgroundColor: theme.backgroundSecondary }]}>
+              <Feather 
+                name={paymentMethod === "cod" ? "dollar-sign" : "credit-card"} 
+                size={12} 
+                color={theme.text} 
+              />
+              <ThemedText style={styles.paymentMethodText}>
+                {paymentMethod === "cod" ? "Cash on Delivery" : "Online Payment"}
+              </ThemedText>
+            </View>
+            <View style={[
+              styles.paymentStatusBadge, 
+              { 
+                backgroundColor: paymentStatus === "paid" 
+                  ? Colors.light.success 
+                  : paymentStatus === "failed" 
+                    ? "#EF5350" 
+                    : "#FFA726" 
+              }
+            ]}>
+              <ThemedText style={styles.paymentStatusText}>
+                {paymentStatus === "paid" ? "Paid" : paymentStatus === "failed" ? "Failed" : "Pending"}
+              </ThemedText>
+            </View>
           </View>
         </View>
+
+        {needsPayment ? (
+          <View style={styles.section}>
+            <View style={[
+              styles.paymentPendingCard, 
+              { 
+                backgroundColor: isPaymentFailed ? "#FFEBEE" : "#FFF3E0",
+                borderColor: isPaymentFailed ? "#EF5350" : "#FFA726",
+              }
+            ]}>
+              <View style={styles.paymentPendingHeader}>
+                <Feather 
+                  name={isPaymentFailed ? "x-circle" : "clock"} 
+                  size={24} 
+                  color={isPaymentFailed ? "#EF5350" : "#FFA726"} 
+                />
+                <ThemedText style={[
+                  styles.paymentPendingTitle,
+                  { color: isPaymentFailed ? "#C62828" : "#E65100" }
+                ]}>
+                  {isPaymentFailed ? "Payment Failed" : "Payment Pending"}
+                </ThemedText>
+              </View>
+              <ThemedText style={[styles.paymentPendingText, { color: "#424242" }]}>
+                {isPaymentFailed 
+                  ? "Your payment was not successful. Please retry to complete your order."
+                  : "Your order is waiting for payment. Please complete payment to confirm your order."
+                }
+              </ThemedText>
+              <Pressable
+                onPress={handleRetryPayment}
+                disabled={retryPaymentMutation.isPending || isRetrying}
+                style={[
+                  styles.retryButton,
+                  { opacity: retryPaymentMutation.isPending || isRetrying ? 0.6 : 1 }
+                ]}
+              >
+                {retryPaymentMutation.isPending || isRetrying ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Feather name="refresh-cw" size={16} color="#FFFFFF" />
+                    <ThemedText style={styles.retryButtonText}>
+                      {isPaymentFailed ? "Retry Payment" : "Complete Payment"}
+                    </ThemedText>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.section}>
+            <ThemedText style={styles.sectionTitle}>Order Status</ThemedText>
+            <View style={[styles.timelineCard, { backgroundColor: theme.cardBackground }]}>
+              {ORDER_STATUS_STEPS.map((step, index) => {
+                const status = getStepStatus(order.status, step.key);
+                const isLast = index === ORDER_STATUS_STEPS.length - 1;
+
+                return (
+                  <View key={step.key} style={styles.timelineStep}>
+                    <View style={styles.timelineLeft}>
+                      <View
+                        style={[
+                          styles.stepCircle,
+                          status === "completed" && styles.stepCompleted,
+                          status === "current" && styles.stepCurrent,
+                        ]}
+                      >
+                        {status === "completed" ? (
+                          <Feather name="check" size={14} color="#FFFFFF" />
+                        ) : (
+                          <Feather
+                            name={step.icon}
+                            size={14}
+                            color={status === "current" ? "#FFFFFF" : theme.textSecondary}
+                          />
+                        )}
+                      </View>
+                      {!isLast ? (
+                        <View
+                          style={[
+                            styles.stepLine,
+                            { backgroundColor: status === "completed" ? Colors.light.success : theme.border },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={styles.stepContent}>
+                      <ThemedText
+                        style={[
+                          styles.stepLabel,
+                          status === "pending" && { opacity: 0.5 },
+                          status === "current" && { fontWeight: "600" },
+                        ]}
+                      >
+                        {step.label}
+                      </ThemedText>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
 
         <View style={styles.section}>
           <ThemedText style={styles.sectionTitle}>Order Summary</ThemedText>
@@ -237,6 +367,69 @@ const styles = StyleSheet.create({
   orderDate: {
     fontSize: 14,
     opacity: 0.7,
+    marginBottom: Spacing.md,
+  },
+  paymentInfoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  paymentMethodBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.xs,
+    gap: 4,
+  },
+  paymentMethodText: {
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  paymentStatusBadge: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.xs,
+  },
+  paymentStatusText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  paymentPendingCard: {
+    padding: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+  },
+  paymentPendingHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
+  },
+  paymentPendingTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  paymentPendingText: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: Spacing.lg,
+  },
+  retryButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: Colors.light.accent,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    gap: Spacing.sm,
+  },
+  retryButtonText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
   },
   section: {
     marginBottom: Spacing.xl,

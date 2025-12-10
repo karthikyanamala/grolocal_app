@@ -262,7 +262,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const order = await storage.createOrder({
         ...orderData,
         paymentMethod,
-        paymentStatus: paymentMethod === "cod" ? "pending" : "pending",
+        paymentStatus: "pending",
+        status: paymentMethod === "razorpay" ? "payment_pending" : "pending",
       });
       
       for (const item of items) {
@@ -364,6 +365,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       } else {
         if (orderId) {
           await storage.updateOrderPaymentStatus(orderId, "failed");
+          await storage.updateOrderStatus(orderId, "payment_failed");
         }
         res.status(400).json({ success: false, error: "Payment verification failed" });
       }
@@ -413,6 +415,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/razorpay/key", (_req, res) => {
     res.json({ keyId: process.env.RAZORPAY_KEY_ID });
+  });
+
+  app.post("/api/orders/:id/retry-payment", async (req, res) => {
+    try {
+      const order = await storage.getOrder(req.params.id);
+      if (!order) {
+        return res.status(404).json({ error: "Order not found" });
+      }
+      
+      if (order.paymentMethod !== "razorpay") {
+        return res.status(400).json({ error: "Order is not a Razorpay order" });
+      }
+      
+      if (order.paymentStatus === "paid") {
+        return res.status(400).json({ error: "Order already paid" });
+      }
+      
+      const options = {
+        amount: Math.round(parseFloat(order.totalAmount) * 100),
+        currency: "INR",
+        receipt: order.id,
+        notes: {
+          orderId: order.id,
+        },
+      };
+
+      const razorpayOrder = await razorpay.orders.create(options);
+      
+      await storage.updateOrderStatus(order.id, "payment_pending");
+      
+      res.json({
+        id: razorpayOrder.id,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency,
+        keyId: process.env.RAZORPAY_KEY_ID,
+        orderId: order.id,
+      });
+    } catch (error) {
+      console.error("Retry payment error:", error);
+      res.status(500).json({ error: "Failed to create retry payment" });
+    }
   });
 
   app.get("/api/delivery-staff", async (_req, res) => {

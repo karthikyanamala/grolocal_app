@@ -16,27 +16,38 @@ import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 interface Order {
   id: string;
   status: string;
+  paymentMethod?: string;
+  paymentStatus?: string;
   totalAmount: string;
   createdAt: string;
 }
 
 const STATUS_COLORS: { [key: string]: string } = {
   pending: Colors.light.pending,
+  payment_pending: "#FFA726",
+  payment_failed: "#EF5350",
+  confirmed: "#42A5F5",
   processing: Colors.light.processing,
   out_for_delivery: Colors.light.outForDelivery,
   delivered: Colors.light.delivered,
+  cancelled: "#EF5350",
 };
 
 const STATUS_LABELS: { [key: string]: string } = {
-  pending: "Pending",
+  pending: "Order Placed",
+  payment_pending: "Payment Pending",
+  payment_failed: "Payment Failed",
+  confirmed: "Confirmed",
   processing: "Processing",
   out_for_delivery: "Out for Delivery",
   delivered: "Delivered",
+  cancelled: "Cancelled",
 };
 
 function OrderCard({ order, onPress }: { order: Order; onPress: () => void }) {
   const { theme } = useTheme();
   const statusColor = STATUS_COLORS[order.status] || Colors.light.pending;
+  const isPaymentIssue = order.status === "payment_pending" || order.status === "payment_failed";
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -64,10 +75,26 @@ function OrderCard({ order, onPress }: { order: Order; onPress: () => void }) {
           <ThemedText style={styles.statusText}>{STATUS_LABELS[order.status] || order.status}</ThemedText>
         </View>
       </View>
+      
+      {isPaymentIssue ? (
+        <View style={[styles.paymentWarning, { backgroundColor: order.status === "payment_failed" ? "#FFEBEE" : "#FFF3E0" }]}>
+          <Feather 
+            name={order.status === "payment_failed" ? "alert-circle" : "clock"} 
+            size={14} 
+            color={order.status === "payment_failed" ? "#EF5350" : "#FFA726"} 
+          />
+          <ThemedText style={[styles.paymentWarningText, { color: order.status === "payment_failed" ? "#C62828" : "#E65100" }]}>
+            {order.status === "payment_failed" ? "Payment failed - Tap to retry" : "Complete payment to confirm order"}
+          </ThemedText>
+        </View>
+      ) : null}
+      
       <View style={styles.orderFooter}>
         <ThemedText style={styles.totalAmount}>Rs. {order.totalAmount}</ThemedText>
         <View style={styles.viewDetails}>
-          <ThemedText style={styles.viewDetailsText}>View Details</ThemedText>
+          <ThemedText style={styles.viewDetailsText}>
+            {isPaymentIssue ? "Retry Payment" : "View Details"}
+          </ThemedText>
           <Feather name="chevron-right" size={16} color={Colors.light.accent} />
         </View>
       </View>
@@ -178,6 +205,19 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "600",
+  },
+  paymentWarning: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    marginBottom: Spacing.md,
+    gap: Spacing.sm,
+  },
+  paymentWarningText: {
+    fontSize: 12,
+    fontWeight: "500",
+    flex: 1,
   },
   orderFooter: {
     flexDirection: "row",
