@@ -2,6 +2,8 @@ import React, { useState, useMemo } from "react";
 import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, TextInput, Modal, Alert, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigation } from "@react-navigation/native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Feather } from "@expo/vector-icons";
 import * as Print from "expo-print";
 import { ThemedText } from "@/components/ThemedText";
@@ -9,6 +11,8 @@ import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { apiRequest } from "@/lib/query-client";
+import type { RootStackParamList } from "@/navigation/RootStackNavigator";
+import type { SeedReturn } from "@shared/schema";
 
 interface OrderItem {
   id: string;
@@ -108,6 +112,7 @@ export default function AdminOrdersScreen() {
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
   const queryClient = useQueryClient();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [filterStatus, setFilterStatus] = useState<FilterStatus>("all");
   const [filterPaymentMethod, setFilterPaymentMethod] = useState<string>("all");
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
@@ -120,6 +125,10 @@ export default function AdminOrdersScreen() {
   const [processMangoModalVisible, setProcessMangoModalVisible] = useState(false);
   const [processMangoOrderId, setProcessMangoOrderId] = useState<string | null>(null);
   const [mangoCountPerKg, setMangoCountPerKg] = useState("");
+
+  const { data: pendingSeedReturns = [] } = useQuery<SeedReturn[]>({
+    queryKey: ["/api/seed-returns?status=requested"],
+  });
 
   const { data: orders = [], isLoading, refetch, isRefetching } = useQuery<Order[]>({
     queryKey: ["/api/orders", filterStatus],
@@ -543,6 +552,23 @@ export default function AdminOrdersScreen() {
             </Pressable>
           </View>
         </View>
+        
+        <Pressable
+          onPress={() => navigation.navigate("AdminSeedReturns")}
+          style={[styles.seedReturnsButton, { backgroundColor: Colors.light.success }]}
+        >
+          <View style={styles.seedReturnsContent}>
+            <Feather name="refresh-cw" size={18} color="#FFFFFF" />
+            <ThemedText style={styles.seedReturnsText}>Seed Returns</ThemedText>
+          </View>
+          {pendingSeedReturns.length > 0 ? (
+            <View style={styles.seedReturnsBadge}>
+              <ThemedText style={styles.seedReturnsBadgeText}>
+                {pendingSeedReturns.length}
+              </ThemedText>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
 
       <View style={[styles.searchContainer, { backgroundColor: theme.backgroundSecondary }]}>
@@ -849,6 +875,38 @@ const styles = StyleSheet.create({
   printButtonText: {
     fontSize: 12,
     fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  seedReturnsButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    marginTop: Spacing.md,
+  },
+  seedReturnsContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  seedReturnsText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#FFFFFF",
+  },
+  seedReturnsBadge: {
+    backgroundColor: Colors.light.error,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
+    minWidth: 24,
+    alignItems: "center",
+  },
+  seedReturnsBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
     color: "#FFFFFF",
   },
   filters: {
