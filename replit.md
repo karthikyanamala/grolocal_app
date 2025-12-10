@@ -2,15 +2,53 @@
 
 ## Overview
 
-GroLocal is a farm-to-door mango delivery mobile application built with Expo/React Native for the frontend and Express.js for the backend. The app connects organic mango farmers directly with consumers in Bangalore, enabling society-based delivery. Users can browse mango varieties, manage delivery addresses tied to housing societies, place orders, and track deliveries. The platform supports both customer and admin roles with phone-based OTP authentication.
+GroLocal is a farm-to-door mango delivery mobile application with two frontend implementations:
+1. **Production**: Expo/React Native app in `client/` directory (fully functional)
+2. **In Development**: Flutter app in `flutter_app/` directory (migration in progress)
+
+Both frontends connect to the same Express.js backend and PostgreSQL database. The app connects organic mango farmers directly with consumers in Bangalore, enabling society-based delivery. Users can browse mango varieties, manage delivery addresses tied to housing societies, place orders, and track deliveries. The platform supports customer, admin, and delivery staff roles with phone-based OTP authentication.
 
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
 
+## Flutter Migration Status (In Progress)
+
+### Completed Scaffolding
+- **Project setup**: Flutter 3.22+ with go_router, flutter_riverpod, dio
+- **Core theme**: `flutter_app/lib/core/theme/app_colors.dart` - Premium mango theme (#FFB800 primary, #FF8C42 accent)
+- **Models**: User, MangoVariety, Society, Address, Order, CartItem - matching backend schema
+- **Services**: ApiService with all backend endpoints, StorageService for local persistence
+- **Providers**: Riverpod providers for auth, cart, mangoes, orders, addresses
+- **Screens**: Onboarding, Auth (phone/OTP/name), Home, Mango Detail, Cart, Checkout, Orders, Order Detail, Profile, Addresses, Admin
+
+### Remaining Work
+- Test and validate API connectivity with backend
+- Implement Razorpay payment SDK integration
+- Add delivery staff dashboard screen
+- Push notifications setup (Firebase for Flutter)
+- End-to-end testing of all flows
+
+### Flutter Project Structure
+```
+flutter_app/
+├── lib/
+│   ├── core/
+│   │   ├── theme/app_colors.dart
+│   │   └── constants/ (spacing.dart, api_constants.dart)
+│   ├── models/ (user, mango, society, address, order, cart_item)
+│   ├── services/ (api_service, storage_service)
+│   ├── providers/ (auth, cart, mango, order, address)
+│   ├── screens/ (onboarding, auth, home, cart, orders, profile, admin)
+│   ├── widgets/ (app_button, mango_card, order_status_badge)
+│   ├── router.dart
+│   └── main.dart
+└── pubspec.yaml
+```
+
 ## System Architecture
 
-### Frontend Architecture
+### React Native Frontend (Production)
 - **Framework**: Expo SDK 54 with React Native 0.81, using the new architecture
 - **Navigation**: React Navigation v7 with a hybrid structure - bottom tab navigator for main sections (Home, Orders, Profile, Admin) wrapped in a native stack navigator for modal/detail screens
 - **State Management**: React Context for auth and cart state, TanStack Query for server state with caching

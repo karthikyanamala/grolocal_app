@@ -1,0 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/order.dart';
+import '../services/api_service.dart';
+import 'auth_provider.dart';
+
+final userOrdersProvider = FutureProvider<List<Order>>((ref) async {
+  final authState = ref.watch(authProvider);
+  if (authState.user == null) return [];
+  
+  final apiService = ref.read(apiServiceProvider);
+  return apiService.getUserOrders(authState.user!.id);
+});
+
+final orderDetailProvider = FutureProvider.family<Order, String>((ref, orderId) async {
+  final apiService = ref.read(apiServiceProvider);
+  return apiService.getOrder(orderId);
+});
+
+final allOrdersProvider = FutureProvider<List<Order>>((ref) async {
+  final apiService = ref.read(apiServiceProvider);
+  return apiService.getAllOrders();
+});
