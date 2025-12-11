@@ -202,6 +202,89 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/orders/analytics", async (req, res) => {
+    try {
+      const { startDate, endDate } = req.query;
+      const start = startDate ? new Date(startDate as string) : new Date(new Date().setHours(0, 0, 0, 0));
+      const end = endDate ? new Date(endDate as string) : new Date(new Date().setHours(23, 59, 59, 999));
+      
+      const ordersList = await storage.getAllOrders({ startDate: start, endDate: end });
+      
+      const analytics = {
+        totalOrders: ordersList.length,
+        totalRevenue: ordersList.reduce((sum, o) => sum + parseFloat(o.totalAmount || "0"), 0).toFixed(2),
+        byPaymentMethod: {
+          cod: ordersList.filter(o => o.paymentMethod === "cod").length,
+          razorpay: ordersList.filter(o => o.paymentMethod === "razorpay").length,
+        },
+        byStatus: {
+          pending: ordersList.filter(o => o.status === "pending" || o.status === "payment_pending").length,
+          confirmed: ordersList.filter(o => o.status === "confirmed").length,
+          processing: ordersList.filter(o => o.status === "processing").length,
+          out_for_delivery: ordersList.filter(o => o.status === "out_for_delivery").length,
+          delivered: ordersList.filter(o => o.status === "delivered").length,
+          cancelled: ordersList.filter(o => o.status === "cancelled" || o.status === "payment_failed").length,
+        },
+        byPaymentStatus: {
+          pending: ordersList.filter(o => o.paymentStatus === "pending").length,
+          paid: ordersList.filter(o => o.paymentStatus === "paid").length,
+          failed: ordersList.filter(o => o.paymentStatus === "failed").length,
+        },
+        dateRange: { start: start.toISOString(), end: end.toISOString() },
+      };
+      
+      res.json(analytics);
+    } catch (error) {
+      console.error("Failed to get order analytics:", error);
+      res.status(500).json({ error: "Failed to get order analytics" });
+    }
+  });
+
+  app.get("/api/orders/by-society", async (req, res) => {
+    try {
+      const { startDate, endDate } = req.query;
+      const start = startDate ? new Date(startDate as string) : new Date(new Date().setHours(0, 0, 0, 0));
+      const end = endDate ? new Date(endDate as string) : new Date(new Date().setHours(23, 59, 59, 999));
+      
+      const ordersList = await storage.getAllOrders({ startDate: start, endDate: end });
+      
+      const societyMap = new Map<string, { name: string; area: string; orderCount: number; totalRevenue: number; codCount: number; razorpayCount: number }>();
+      
+      for (const order of ordersList) {
+        const address = await storage.getAddress(order.addressId);
+        if (address) {
+          const society = await storage.getSociety(address.societyId);
+          if (society) {
+            const existing = societyMap.get(society.id) || {
+              name: society.name,
+              area: society.area,
+              orderCount: 0,
+              totalRevenue: 0,
+              codCount: 0,
+              razorpayCount: 0,
+            };
+            existing.orderCount++;
+            existing.totalRevenue += parseFloat(order.totalAmount || "0");
+            if (order.paymentMethod === "cod") existing.codCount++;
+            if (order.paymentMethod === "razorpay") existing.razorpayCount++;
+            societyMap.set(society.id, existing);
+          }
+        }
+      }
+      
+      const bySociety = Array.from(societyMap.entries()).map(([id, data]) => ({
+        societyId: id,
+        ...data,
+        totalRevenue: data.totalRevenue.toFixed(2),
+      })).sort((a, b) => b.orderCount - a.orderCount);
+      
+      res.json({ bySociety, dateRange: { start: start.toISOString(), end: end.toISOString() } });
+    } catch (error) {
+      console.error("Failed to get orders by society:", error);
+      res.status(500).json({ error: "Failed to get orders by society" });
+    }
+  });
+
   app.get("/api/orders", async (req, res) => {
     try {
       const { startDate, endDate, status } = req.query;

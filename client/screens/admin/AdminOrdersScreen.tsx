@@ -1,18 +1,43 @@
-import React, { useState, useMemo } from "react";
-import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, TextInput, Modal, Alert, Platform } from "react-native";
+import React, { useState, useMemo, useCallback } from "react";
+import { View, StyleSheet, FlatList, Pressable, ActivityIndicator, RefreshControl, TextInput, Modal, Alert, Platform, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Feather } from "@expo/vector-icons";
 import * as Print from "expo-print";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
-import { apiRequest } from "@/lib/query-client";
+import { apiRequest, getApiUrl } from "@/lib/query-client";
 import type { RootStackParamList } from "@/navigation/RootStackNavigator";
 import type { SeedReturn } from "@shared/schema";
+
+type DatePreset = "today" | "yesterday" | "this_week" | "last_week" | "custom" | "all";
+
+interface OrderAnalytics {
+  totalOrders: number;
+  totalRevenue: string;
+  byPaymentMethod: { cod: number; razorpay: number };
+  byStatus: { pending: number; confirmed: number; processing: number; out_for_delivery: number; delivered: number; cancelled: number };
+  byPaymentStatus: { pending: number; paid: number; failed: number };
+  dateRange: { start: string; end: string };
+}
+
+interface SocietyAnalytics {
+  bySociety: Array<{
+    societyId: string;
+    name: string;
+    area: string;
+    orderCount: number;
+    totalRevenue: string;
+    codCount: number;
+    razorpayCount: number;
+  }>;
+  dateRange: { start: string; end: string };
+}
 
 interface OrderItem {
   id: string;
@@ -108,6 +133,44 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
 
 type FilterStatus = "all" | string;
 
+const getDateRange = (preset: DatePreset, customStart?: Date, customEnd?: Date): { startDate: Date; endDate: Date } => {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  
+  switch (preset) {
+    case "today":
+      return { startDate: today, endDate: tomorrow };
+    case "yesterday": {
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      return { startDate: yesterday, endDate: today };
+    }
+    case "this_week": {
+      const dayOfWeek = today.getDay();
+      const monday = new Date(today);
+      monday.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
+      return { startDate: monday, endDate: tomorrow };
+    }
+    case "last_week": {
+      const dayOfWeek = today.getDay();
+      const thisMonday = new Date(today);
+      thisMonday.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
+      const lastMonday = new Date(thisMonday);
+      lastMonday.setDate(thisMonday.getDate() - 7);
+      return { startDate: lastMonday, endDate: thisMonday };
+    }
+    case "custom":
+      return {
+        startDate: customStart || today,
+        endDate: new Date((customEnd || today).getTime() + 86400000),
+      };
+    default:
+      return { startDate: new Date(2020, 0, 1), endDate: tomorrow };
+  }
+};
+
 export default function AdminOrdersScreen() {
   const insets = useSafeAreaInsets();
   const { theme } = useTheme();
@@ -125,18 +188,72 @@ export default function AdminOrdersScreen() {
   const [processMangoModalVisible, setProcessMangoModalVisible] = useState(false);
   const [processMangoOrderId, setProcessMangoOrderId] = useState<string | null>(null);
   const [mangoCountPerKg, setMangoCountPerKg] = useState("");
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customStartDate, setCustomStartDate] = useState(new Date());
+  const [customEndDate, setCustomEndDate] = useState(new Date());
+  const [showStartPicker, setShowStartPicker] = useState(false);
+  const [showEndPicker, setShowEndPicker] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showSocietyAnalytics, setShowSocietyAnalytics] = useState(false);
+
+  const { startDate, endDate } = useMemo(
+    () => getDateRange(datePreset, customStartDate, customEndDate),
+    [datePreset, customStartDate, customEndDate]
+  );
+
+  const dateQueryKey = useMemo(() => {
+    if (datePreset === "all") return "all";
+    if (datePreset === "custom") return `${customStartDate.toDateString()}-${customEndDate.toDateString()}`;
+    return datePreset;
+  }, [datePreset, customStartDate, customEndDate]);
 
   const { data: pendingSeedReturns = [] } = useQuery<SeedReturn[]>({
     queryKey: ["/api/seed-returns?status=requested"],
   });
 
   const { data: orders = [], isLoading, refetch, isRefetching } = useQuery<Order[]>({
-    queryKey: ["/api/orders", filterStatus],
+    queryKey: ["/api/orders", filterStatus, dateQueryKey],
     queryFn: async () => {
-      const url = filterStatus === "all" ? "/api/orders" : `/api/orders?status=${filterStatus}`;
-      const response = await fetch(`${process.env.EXPO_PUBLIC_DOMAIN ? `https://${process.env.EXPO_PUBLIC_DOMAIN}` : ""}${url}`);
+      const params = new URLSearchParams();
+      if (filterStatus !== "all") params.set("status", filterStatus);
+      if (datePreset !== "all") {
+        params.set("startDate", startDate.toISOString());
+        params.set("endDate", endDate.toISOString());
+      }
+      const url = `/api/orders${params.toString() ? `?${params.toString()}` : ""}`;
+      const response = await fetch(`${getApiUrl()}${url}`);
       return response.json();
     },
+  });
+
+  const { data: analytics } = useQuery<OrderAnalytics>({
+    queryKey: ["/api/orders/analytics", dateQueryKey],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (datePreset !== "all") {
+        params.set("startDate", startDate.toISOString());
+        params.set("endDate", endDate.toISOString());
+      }
+      const url = `/api/orders/analytics${params.toString() ? `?${params.toString()}` : ""}`;
+      const response = await fetch(`${getApiUrl()}${url}`);
+      return response.json();
+    },
+    enabled: showAnalytics,
+  });
+
+  const { data: societyAnalytics } = useQuery<SocietyAnalytics>({
+    queryKey: ["/api/orders/by-society", dateQueryKey],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (datePreset !== "all") {
+        params.set("startDate", startDate.toISOString());
+        params.set("endDate", endDate.toISOString());
+      }
+      const url = `/api/orders/by-society${params.toString() ? `?${params.toString()}` : ""}`;
+      const response = await fetch(`${getApiUrl()}${url}`);
+      return response.json();
+    },
+    enabled: showSocietyAnalytics,
   });
 
   const { data: deliveryStaff = [] } = useQuery<DeliveryStaff[]>({
@@ -586,6 +703,203 @@ export default function AdminOrdersScreen() {
           </Pressable>
         ) : null}
       </View>
+
+      <View style={styles.dateFilters}>
+        <ThemedText style={styles.filterLabel}>Date:</ThemedText>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateFilterScroll}>
+          {([
+            { key: "all", label: "All Time" },
+            { key: "today", label: "Today" },
+            { key: "yesterday", label: "Yesterday" },
+            { key: "this_week", label: "This Week" },
+            { key: "last_week", label: "Last Week" },
+            { key: "custom", label: "Custom" },
+          ] as const).map((item) => (
+            <Pressable
+              key={item.key}
+              onPress={() => setDatePreset(item.key)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor:
+                    datePreset === item.key
+                      ? Colors.light.primary
+                      : theme.backgroundSecondary,
+                },
+              ]}
+            >
+              <ThemedText
+                style={[
+                  styles.filterText,
+                  { color: datePreset === item.key ? "#FFFFFF" : theme.text },
+                ]}
+              >
+                {item.label}
+              </ThemedText>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+
+      {datePreset === "custom" ? (
+        <View style={styles.customDateContainer}>
+          <Pressable
+            onPress={() => setShowStartPicker(true)}
+            style={[styles.dateButton, { backgroundColor: theme.backgroundSecondary }]}
+          >
+            <Feather name="calendar" size={14} color={theme.text} />
+            <ThemedText style={styles.dateButtonText}>
+              From: {customStartDate.toLocaleDateString("en-IN")}
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            onPress={() => setShowEndPicker(true)}
+            style={[styles.dateButton, { backgroundColor: theme.backgroundSecondary }]}
+          >
+            <Feather name="calendar" size={14} color={theme.text} />
+            <ThemedText style={styles.dateButtonText}>
+              To: {customEndDate.toLocaleDateString("en-IN")}
+            </ThemedText>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {showStartPicker ? (
+        <DateTimePicker
+          value={customStartDate}
+          mode="date"
+          onChange={(_, date) => {
+            setShowStartPicker(false);
+            if (date) setCustomStartDate(date);
+          }}
+        />
+      ) : null}
+
+      {showEndPicker ? (
+        <DateTimePicker
+          value={customEndDate}
+          mode="date"
+          onChange={(_, date) => {
+            setShowEndPicker(false);
+            if (date) setCustomEndDate(date);
+          }}
+        />
+      ) : null}
+
+      <View style={styles.analyticsButtons}>
+        <Pressable
+          onPress={() => setShowAnalytics(!showAnalytics)}
+          style={[styles.analyticsButton, { backgroundColor: showAnalytics ? Colors.light.accent : theme.backgroundSecondary }]}
+        >
+          <Feather name="bar-chart-2" size={14} color={showAnalytics ? "#FFFFFF" : theme.text} />
+          <ThemedText style={[styles.analyticsButtonText, { color: showAnalytics ? "#FFFFFF" : theme.text }]}>
+            Summary
+          </ThemedText>
+        </Pressable>
+        <Pressable
+          onPress={() => setShowSocietyAnalytics(!showSocietyAnalytics)}
+          style={[styles.analyticsButton, { backgroundColor: showSocietyAnalytics ? Colors.light.accent : theme.backgroundSecondary }]}
+        >
+          <Feather name="home" size={14} color={showSocietyAnalytics ? "#FFFFFF" : theme.text} />
+          <ThemedText style={[styles.analyticsButtonText, { color: showSocietyAnalytics ? "#FFFFFF" : theme.text }]}>
+            By Society
+          </ThemedText>
+        </Pressable>
+      </View>
+
+      {showAnalytics && analytics ? (
+        <View style={[styles.analyticsCard, { backgroundColor: theme.cardBackground }]}>
+          <View style={styles.analyticsHeader}>
+            <ThemedText style={styles.analyticsTitle}>Order Summary</ThemedText>
+            <ThemedText style={styles.analyticsDateRange}>
+              {datePreset === "all" ? "All Time" : `${startDate.toLocaleDateString("en-IN")} - ${endDate.toLocaleDateString("en-IN")}`}
+            </ThemedText>
+          </View>
+          <View style={styles.analyticsGrid}>
+            <View style={[styles.analyticsItem, { backgroundColor: Colors.light.primary + "20" }]}>
+              <ThemedText style={[styles.analyticsValue, { color: Colors.light.primary }]}>{analytics.totalOrders}</ThemedText>
+              <ThemedText style={styles.analyticsLabel}>Total Orders</ThemedText>
+            </View>
+            <View style={[styles.analyticsItem, { backgroundColor: Colors.light.success + "20" }]}>
+              <ThemedText style={[styles.analyticsValue, { color: Colors.light.success }]}>Rs. {analytics.totalRevenue}</ThemedText>
+              <ThemedText style={styles.analyticsLabel}>Revenue</ThemedText>
+            </View>
+          </View>
+          <View style={styles.analyticsDivider} />
+          <ThemedText style={styles.analyticsSubtitle}>Payment Method</ThemedText>
+          <View style={styles.analyticsRow}>
+            <View style={styles.analyticsRowItem}>
+              <Feather name="dollar-sign" size={14} color={theme.textSecondary} />
+              <ThemedText style={styles.analyticsRowLabel}>COD:</ThemedText>
+              <ThemedText style={styles.analyticsRowValue}>{analytics.byPaymentMethod.cod}</ThemedText>
+            </View>
+            <View style={styles.analyticsRowItem}>
+              <Feather name="credit-card" size={14} color={theme.textSecondary} />
+              <ThemedText style={styles.analyticsRowLabel}>Online:</ThemedText>
+              <ThemedText style={styles.analyticsRowValue}>{analytics.byPaymentMethod.razorpay}</ThemedText>
+            </View>
+          </View>
+          <View style={styles.analyticsDivider} />
+          <ThemedText style={styles.analyticsSubtitle}>Order Status</ThemedText>
+          <View style={styles.statusGrid}>
+            <View style={[styles.statusItem, { backgroundColor: STATUS_COLORS.pending + "20" }]}>
+              <ThemedText style={[styles.statusItemValue, { color: STATUS_COLORS.pending }]}>{analytics.byStatus.pending}</ThemedText>
+              <ThemedText style={styles.statusItemLabel}>Pending</ThemedText>
+            </View>
+            <View style={[styles.statusItem, { backgroundColor: STATUS_COLORS.confirmed + "20" }]}>
+              <ThemedText style={[styles.statusItemValue, { color: STATUS_COLORS.confirmed }]}>{analytics.byStatus.confirmed}</ThemedText>
+              <ThemedText style={styles.statusItemLabel}>Confirmed</ThemedText>
+            </View>
+            <View style={[styles.statusItem, { backgroundColor: STATUS_COLORS.processing + "20" }]}>
+              <ThemedText style={[styles.statusItemValue, { color: STATUS_COLORS.processing }]}>{analytics.byStatus.processing}</ThemedText>
+              <ThemedText style={styles.statusItemLabel}>Processing</ThemedText>
+            </View>
+            <View style={[styles.statusItem, { backgroundColor: STATUS_COLORS.out_for_delivery + "20" }]}>
+              <ThemedText style={[styles.statusItemValue, { color: STATUS_COLORS.out_for_delivery }]}>{analytics.byStatus.out_for_delivery}</ThemedText>
+              <ThemedText style={styles.statusItemLabel}>Out</ThemedText>
+            </View>
+            <View style={[styles.statusItem, { backgroundColor: STATUS_COLORS.delivered + "20" }]}>
+              <ThemedText style={[styles.statusItemValue, { color: STATUS_COLORS.delivered }]}>{analytics.byStatus.delivered}</ThemedText>
+              <ThemedText style={styles.statusItemLabel}>Delivered</ThemedText>
+            </View>
+            <View style={[styles.statusItem, { backgroundColor: STATUS_COLORS.cancelled + "20" }]}>
+              <ThemedText style={[styles.statusItemValue, { color: STATUS_COLORS.cancelled }]}>{analytics.byStatus.cancelled}</ThemedText>
+              <ThemedText style={styles.statusItemLabel}>Cancelled</ThemedText>
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      {showSocietyAnalytics && societyAnalytics?.bySociety ? (
+        <View style={[styles.analyticsCard, { backgroundColor: theme.cardBackground }]}>
+          <View style={styles.analyticsHeader}>
+            <ThemedText style={styles.analyticsTitle}>Orders by Society</ThemedText>
+            <ThemedText style={styles.analyticsDateRange}>
+              {datePreset === "all" ? "All Time" : `${startDate.toLocaleDateString("en-IN")} - ${endDate.toLocaleDateString("en-IN")}`}
+            </ThemedText>
+          </View>
+          {societyAnalytics.bySociety.length === 0 ? (
+            <ThemedText style={styles.noDataText}>No orders in this period</ThemedText>
+          ) : (
+            societyAnalytics.bySociety.map((society, index) => (
+              <View key={society.societyId} style={[styles.societyRow, index > 0 && styles.societyRowBorder]}>
+                <View style={styles.societyInfo}>
+                  <ThemedText style={styles.societyName}>{society.name}</ThemedText>
+                  <ThemedText style={styles.societyArea}>{society.area}</ThemedText>
+                </View>
+                <View style={styles.societyStats}>
+                  <ThemedText style={styles.societyOrders}>{society.orderCount} orders</ThemedText>
+                  <ThemedText style={styles.societyRevenue}>Rs. {society.totalRevenue}</ThemedText>
+                  <View style={styles.societyPayment}>
+                    <ThemedText style={styles.societyPaymentText}>COD: {society.codCount}</ThemedText>
+                    <ThemedText style={styles.societyPaymentText}>Online: {society.razorpayCount}</ThemedText>
+                  </View>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.paymentMethodFilters}>
         <ThemedText style={styles.filterLabel}>Payment:</ThemedText>
@@ -1270,5 +1584,186 @@ const styles = StyleSheet.create({
   previewText: {
     fontSize: 16,
     fontWeight: "600",
+  },
+  dateFilters: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  dateFilterScroll: {
+    gap: Spacing.sm,
+    paddingRight: Spacing.lg,
+  },
+  customDateContainer: {
+    flexDirection: "row",
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
+  },
+  dateButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    gap: Spacing.xs,
+  },
+  dateButtonText: {
+    fontSize: 12,
+  },
+  analyticsButtons: {
+    flexDirection: "row",
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
+  },
+  analyticsButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    gap: Spacing.xs,
+  },
+  analyticsButtonText: {
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  analyticsCard: {
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+  },
+  analyticsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: Spacing.md,
+  },
+  analyticsTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  analyticsDateRange: {
+    fontSize: 11,
+    opacity: 0.7,
+  },
+  analyticsGrid: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  analyticsItem: {
+    flex: 1,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    alignItems: "center",
+  },
+  analyticsValue: {
+    fontSize: 20,
+    fontWeight: "700",
+  },
+  analyticsLabel: {
+    fontSize: 11,
+    opacity: 0.7,
+    marginTop: 2,
+  },
+  analyticsDivider: {
+    height: 1,
+    backgroundColor: "rgba(0,0,0,0.1)",
+    marginVertical: Spacing.md,
+  },
+  analyticsSubtitle: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginBottom: Spacing.sm,
+  },
+  analyticsRow: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+  },
+  analyticsRowItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.xs,
+  },
+  analyticsRowLabel: {
+    fontSize: 12,
+    opacity: 0.7,
+  },
+  analyticsRowValue: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  statusGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
+  },
+  statusItem: {
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.xs,
+    alignItems: "center",
+    minWidth: 50,
+  },
+  statusItemValue: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  statusItemLabel: {
+    fontSize: 9,
+    opacity: 0.8,
+  },
+  noDataText: {
+    fontSize: 14,
+    opacity: 0.6,
+    textAlign: "center",
+    paddingVertical: Spacing.lg,
+  },
+  societyRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    paddingVertical: Spacing.sm,
+  },
+  societyRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: "rgba(0,0,0,0.05)",
+  },
+  societyInfo: {
+    flex: 1,
+  },
+  societyName: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  societyArea: {
+    fontSize: 11,
+    opacity: 0.6,
+  },
+  societyStats: {
+    alignItems: "flex-end",
+  },
+  societyOrders: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  societyRevenue: {
+    fontSize: 12,
+    color: Colors.light.success,
+  },
+  societyPayment: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  societyPaymentText: {
+    fontSize: 10,
+    opacity: 0.6,
   },
 });

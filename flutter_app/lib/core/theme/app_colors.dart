@@ -4,20 +4,23 @@ class AppColors {
   static const Color mangoYellow = Color(0xFFFFB800);
   static const Color sunsetOrange = Color(0xFFFF8C42);
   static const Color farmGreen = Color(0xFF4CAF50);
-  
+
+  // Added ✔️
+  static const Color leafGreen = Color(0xFF2E7D32);
+
   static const Color backgroundRoot = Color(0xFFFFFEF9);
   static const Color surface = Color(0xFFFFFFFF);
   static const Color textPrimary = Color(0xFF2D2D2D);
   static const Color textSecondary = Color(0xFF757575);
   static const Color border = Color(0xFFE8E8E8);
-  
+
   static const Color pending = Color(0xFFFFB800);
   static const Color processing = Color(0xFF2196F3);
   static const Color outForDelivery = Color(0xFFFF8C42);
   static const Color delivered = Color(0xFF4CAF50);
   static const Color error = Color(0xFFF44336);
   static const Color paymentFailed = Color(0xFFF44336);
-  
+
   static const Color primary = mangoYellow;
   static const Color accent = sunsetOrange;
   static const Color success = farmGreen;
@@ -26,7 +29,7 @@ class AppColors {
   static const Color background = backgroundRoot;
   static const Color textDark = textPrimary;
   static const Color textLight = textSecondary;
-  
+
   static const Color darkBackground = Color(0xFF1F2123);
   static const Color darkSurface = Color(0xFF2A2C2E);
   static const Color darkTextPrimary = Color(0xFFECEDEE);
@@ -41,12 +44,14 @@ class AppTheme {
       brightness: Brightness.light,
       primaryColor: AppColors.mangoYellow,
       scaffoldBackgroundColor: AppColors.backgroundRoot,
+
       colorScheme: const ColorScheme.light(
         primary: AppColors.mangoYellow,
         secondary: AppColors.sunsetOrange,
         surface: AppColors.surface,
         error: AppColors.error,
       ),
+
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -58,13 +63,16 @@ class AppTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
-      cardTheme: CardTheme(
+
+      // FIXED ✔️
+      cardTheme: CardThemeData(
         color: AppColors.surface,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
       ),
+
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.mangoYellow,
@@ -79,6 +87,7 @@ class AppTheme {
           ),
         ),
       ),
+
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.sunsetOrange,
@@ -89,6 +98,7 @@ class AppTheme {
           ),
         ),
       ),
+
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.surface,
@@ -102,10 +112,14 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.mangoYellow, width: 2),
+          borderSide: const BorderSide(
+            color: AppColors.mangoYellow,
+            width: 2,
+          ), // FIXED ✔️
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
+
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.surface,
         selectedItemColor: AppColors.sunsetOrange,
@@ -121,12 +135,14 @@ class AppTheme {
       brightness: Brightness.dark,
       primaryColor: AppColors.mangoYellow,
       scaffoldBackgroundColor: AppColors.darkBackground,
+
       colorScheme: const ColorScheme.dark(
         primary: AppColors.mangoYellow,
         secondary: AppColors.sunsetOrange,
         surface: AppColors.darkSurface,
         error: AppColors.error,
       ),
+
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -138,13 +154,16 @@ class AppTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
-      cardTheme: CardTheme(
+
+      // FIXED ✔️
+      cardTheme: CardThemeData(
         color: AppColors.darkSurface,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
       ),
+
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.mangoYellow,
@@ -155,6 +174,7 @@ class AppTheme {
           ),
         ),
       ),
+
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: AppColors.darkSurface,
@@ -168,9 +188,13 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.mangoYellow, width: 2),
+          borderSide: const BorderSide(
+            color: AppColors.mangoYellow,
+            width: 2,
+          ), // FIXED ✔️
         ),
       ),
+
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: AppColors.darkSurface,
         selectedItemColor: AppColors.sunsetOrange,

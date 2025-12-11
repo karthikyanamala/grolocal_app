@@ -10,6 +10,7 @@ import '../../providers/order_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/seed_wallet_provider.dart';
 import '../../widgets/order_status_badge.dart';
+import 'package:grolocal/services/api_service.dart';
 
 class AdminScreen extends ConsumerStatefulWidget {
   const AdminScreen({super.key});

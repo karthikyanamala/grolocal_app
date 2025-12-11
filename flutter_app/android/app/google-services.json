@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "47487817523",
+    "project_id": "grolocalindia",
+    "storage_bucket": "grolocalindia.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:47487817523:android:b2bb0d4d23d0de6ef39046",
+        "android_client_info": {
+          "package_name": "com.example.grolocal_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDS5q87X6FLHa_TtukGms6VFIc5j6eyGNI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:47487817523:android:1772a87732a9623bf39046",
+        "android_client_info": {
+          "package_name": "com.grolocal.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDS5q87X6FLHa_TtukGms6VFIc5j6eyGNI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:47487817523:android:79e9aa2efe54193bf39046",
+        "android_client_info": {
+          "package_name": "com.grolocal.grolocal"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDS5q87X6FLHa_TtukGms6VFIc5j6eyGNI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

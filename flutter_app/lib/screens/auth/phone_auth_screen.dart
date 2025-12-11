@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/constants/spacing.dart';
 import '../../providers/auth_provider.dart';
@@ -19,10 +21,12 @@ class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
   bool _isLoading = false;
   String? _error;
 
+  /// 🔥 NEW: Firebase OTP (using emulator or production)
   Future<void> _sendOtp() async {
     final phone = _phoneController.text.trim();
+
     if (phone.length != 10) {
-      setState(() => _error = 'Please enter a valid 10-digit phone number');
+      setState(() => _error = "Please enter a valid 10-digit phone number");
       return;
     }
 
@@ -32,14 +36,45 @@ class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
     });
 
     try {
-      await ref.read(authProvider.notifier).sendOtp('+91$phone');
-      if (mounted) {
-        context.push('/otp', extra: '+91$phone');
-      }
+      final fullPhone = "+91$phone";
+
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: fullPhone,
+        timeout: const Duration(seconds: 60),
+
+        /// When auto verification happens on some devices
+        verificationCompleted: (credential) async {
+          debugPrint("✔ Auto verified OTP");
+        },
+
+        /// If the number is invalid or Firebase auth fails
+        verificationFailed: (FirebaseAuthException e) {
+          debugPrint("❌ Verification failed: ${e.message}");
+          setState(() => _error = e.message);
+        },
+
+        /// OTP sent → move to OTP screen with verificationId
+        codeSent: (String verificationId, int? resendToken) {
+          debugPrint("📩 OTP Sent → verificationId saved");
+          if (mounted) {
+            context.push('/otp', extra: {
+              "verificationId": verificationId,
+              "phone": fullPhone,
+            });
+          }
+        },
+
+        codeAutoRetrievalTimeout: (String verificationId) {
+          debugPrint("⌛ Auto retrieval timeout");
+        },
+      );
     } catch (e) {
-      setState(() => _error = 'Failed to send OTP. Please try again.');
+      debugPrint("❌ Exception: $e");
+      setState(() => _error = "Failed to send OTP. Please try again.");
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -109,6 +144,8 @@ class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
                   ),
                 ),
                 const SizedBox(height: Spacing.lg),
+
+                /// PHONE INPUT FIELD
                 Container(
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -164,6 +201,7 @@ class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
                     ],
                   ),
                 ),
+
                 if (_error != null) ...[
                   const SizedBox(height: Spacing.sm),
                   Text(
@@ -174,13 +212,17 @@ class _PhoneAuthScreenState extends ConsumerState<PhoneAuthScreen> {
                     ),
                   ),
                 ],
+
                 const SizedBox(height: Spacing.xxl),
+
                 AppButton(
                   text: 'Send OTP',
                   onPressed: _sendOtp,
                   isLoading: _isLoading,
                 ),
+
                 const Spacer(),
+
                 Center(
                   child: Text(
                     'By continuing, you agree to our Terms & Privacy Policy',

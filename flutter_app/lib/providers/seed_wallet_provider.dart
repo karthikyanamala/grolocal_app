@@ -3,7 +3,7 @@ import '../models/seed_wallet.dart';
 import '../models/seed_return.dart';
 import '../services/api_service.dart';
 import 'auth_provider.dart';
-
+import 'package:grolocal/services/api_service.dart';
 final seedWalletProvider = FutureProvider.family<SeedWallet?, String>((ref, userId) async {
   final apiService = ref.read(apiServiceProvider);
   return apiService.getSeedWallet(userId);

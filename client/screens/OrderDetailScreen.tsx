@@ -120,13 +120,12 @@ export default function OrderDetailScreen() {
   });
 
   const handleSeedReturnRequest = () => {
-    const count = parseInt(seedCountToReturn, 10);
-    const maxSeeds = order?.totalMangoCount || 0;
-    if (isNaN(count) || count < 1 || count > maxSeeds) {
-      Alert.alert("Invalid Count", `Please enter a valid seed count between 1 and ${maxSeeds}.`);
+    const seedCount = order?.totalMangoCount || 0;
+    if (seedCount < 1) {
+      Alert.alert("No Seeds", "This order has no seeds to return.");
       return;
     }
-    requestSeedReturnMutation.mutate(count);
+    requestSeedReturnMutation.mutate(seedCount);
   };
 
   const closeSeedReturnModal = () => {
@@ -464,19 +463,17 @@ export default function OrderDetailScreen() {
               <ThemedText style={styles.modalTitle}>Return Seeds</ThemedText>
             </View>
             <ThemedText style={styles.modalSubtitle}>
-              How many seeds are you returning? Maximum {order?.totalMangoCount || 0} seeds from this order.
+              You are requesting pickup for all {order?.totalMangoCount || 0} seeds from this order.
             </ThemedText>
-            <View style={styles.seedInputContainer}>
-              <ThemedText style={styles.seedInputLabel}>Seed count:</ThemedText>
-              <TextInput
-                style={[styles.seedInput, { color: theme.text, backgroundColor: theme.backgroundSecondary }]}
-                value={seedCountToReturn}
-                onChangeText={setSeedCountToReturn}
-                keyboardType="number-pad"
-                placeholder="Enter seed count"
-                placeholderTextColor={theme.textSecondary}
-              />
+            <View style={[styles.seedCountDisplay, { backgroundColor: Colors.light.success + "15" }]}>
+              <Feather name="package" size={24} color={Colors.light.success} />
+              <ThemedText style={[styles.seedCountValue, { color: Colors.light.success }]}>
+                {order?.totalMangoCount || 0} seeds
+              </ThemedText>
             </View>
+            <ThemedText style={styles.seedReturnNote}>
+              Each seed returned helps plant a new mango tree and earns you 20% discount on future orders!
+            </ThemedText>
             <View style={styles.modalButtons}>
               <Pressable
                 onPress={closeSeedReturnModal}
@@ -486,19 +483,19 @@ export default function OrderDetailScreen() {
               </Pressable>
               <Pressable
                 onPress={handleSeedReturnRequest}
-                disabled={requestSeedReturnMutation.isPending || !seedCountToReturn}
+                disabled={requestSeedReturnMutation.isPending}
                 style={[
                   styles.modalButton,
                   { 
                     backgroundColor: Colors.light.success,
-                    opacity: requestSeedReturnMutation.isPending || !seedCountToReturn ? 0.5 : 1,
+                    opacity: requestSeedReturnMutation.isPending ? 0.5 : 1,
                   },
                 ]}
               >
                 {requestSeedReturnMutation.isPending ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>Submit</ThemedText>
+                  <ThemedText style={[styles.modalButtonText, { color: "#FFFFFF" }]}>Request Pickup</ThemedText>
                 )}
               </Pressable>
             </View>
@@ -848,5 +845,25 @@ const styles = StyleSheet.create({
   modalButtonText: {
     fontSize: 14,
     fontWeight: "600",
+  },
+  seedCountDisplay: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Spacing.lg,
+    borderRadius: BorderRadius.md,
+    marginBottom: Spacing.md,
+    gap: Spacing.md,
+  },
+  seedCountValue: {
+    fontSize: 24,
+    fontWeight: "700",
+  },
+  seedReturnNote: {
+    fontSize: 13,
+    opacity: 0.7,
+    textAlign: "center",
+    marginBottom: Spacing.lg,
+    lineHeight: 18,
   },
 });

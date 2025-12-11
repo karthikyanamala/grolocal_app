@@ -1,3 +1,4 @@
+// lib/screens/home/home_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -163,6 +164,11 @@ class HomeScreen extends ConsumerWidget {
                           onPressed: () => ref.refresh(mangoesProvider),
                           child: const Text('Retry'),
                         ),
+                        const SizedBox(height: Spacing.sm),
+                        Text(
+                          error.toString(),
+                          style: const TextStyle(fontSize: 12, color: Colors.red),
+                        ),
                       ],
                     ),
                   ),
@@ -190,7 +196,7 @@ class HomeScreen extends ConsumerWidget {
                       crossAxisCount: 2,
                       mainAxisSpacing: Spacing.lg,
                       crossAxisSpacing: Spacing.lg,
-                      childAspectRatio: 0.7,
+                      childAspectRatio: 0.62,
                     ),
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {

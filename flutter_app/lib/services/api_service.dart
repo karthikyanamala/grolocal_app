@@ -1,34 +1,83 @@
+// lib/services/api_service.dart
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../core/constants/api_constants.dart';
 import '../models/user.dart';
 import '../models/mango_variety.dart';
 import '../models/society.dart';
 import '../models/address.dart';
-import '../models/order.dart';
+// alias your app order model to avoid collision with Firestore platform types
+import '../models/order.dart' as app_order;
 import '../models/seed_wallet.dart';
 import '../models/seed_return.dart';
 
+/// Riverpod provider so other parts of the app can access a singleton ApiService.
+final apiServiceProvider = Provider<ApiService>((ref) => ApiService());
+
 class ApiService {
+  final FirebaseFirestore _db = FirebaseFirestore.instance;
   late final Dio _dio;
-  
+
+  /// Expose the baseUrl (some screens used this previously)
   String get baseUrl => ApiConstants.baseUrl;
-  
-  ApiService() {
-    _dio = Dio(BaseOptions(
-      baseUrl: ApiConstants.baseUrl,
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    ));
-    
-    _dio.interceptors.add(LogInterceptor(
-      requestBody: true,
-      responseBody: true,
-      error: true,
-    ));
+
+  ApiService({Dio? dio}) {
+    _dio = dio ??
+        Dio(BaseOptions(
+          baseUrl: ApiConstants.baseUrl,
+          // Slightly larger timeouts while developing locally (backend may be slow)
+          connectTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
+          sendTimeout: const Duration(seconds: 60),
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        ));
+
+    // Add logging to help debug requests/responses
+    _dio.interceptors.add(
+      LogInterceptor(
+        request: true,
+        requestBody: true,
+        responseBody: true,
+        responseHeader: false,
+        error: true,
+      ),
+    );
   }
+
+  // --------------------------
+  // Firestore-first helpers (useful when working with emulator)
+  // --------------------------
+
+  Future<List<MangoVariety>> getMangoesFromFirestore() async {
+    final snap = await _db.collection('mangoes').orderBy('isFeatured', descending: true).get();
+    return snap.docs.map((d) => MangoVariety.fromDoc(d)).toList();
+  }
+
+  Future<MangoVariety?> getMangoFromFirestore(String id) async {
+    final doc = await _db.collection('mangoes').doc(id).get();
+    if (!doc.exists) return null;
+    return MangoVariety.fromDoc(doc);
+  }
+
+  Future<List<app_order.Order>> getUserOrdersFromFirestore(String userId) async {
+    final snap = await _db.collection('orders').where('userId', isEqualTo: userId).get();
+    return snap.docs.map((d) => app_order.Order.fromJson(Map<String, dynamic>.from(d.data()))).toList();
+  }
+
+  Future<SeedWallet?> getSeedWalletFromFirestore(String userId) async {
+    final doc = await _db.collection('seedWallets').doc(userId).get();
+    if (!doc.exists) return null;
+    return SeedWallet.fromJson(Map<String, dynamic>.from(doc.data()!));
+  }
+
+  // --------------------------
+  // HTTP (Dio) API methods
+  // --------------------------
 
   Future<Map<String, dynamic>> sendOtp(String phone) async {
     final cleanPhone = phone.replaceAll('+91', '').trim();
@@ -36,7 +85,7 @@ class ApiService {
       ApiConstants.sendOtp,
       data: {'phone': cleanPhone},
     );
-    return response.data;
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   Future<User> verifyOtp(String phone, String otp) async {
@@ -45,81 +94,96 @@ class ApiService {
       ApiConstants.verifyOtp,
       data: {'phone': cleanPhone, 'otp': otp},
     );
-    return User.fromJson(response.data['user']);
+    return User.fromJson(Map<String, dynamic>.from(response.data['user'] as Map));
   }
 
   Future<User> getUser(String userId) async {
     final response = await _dio.get('${ApiConstants.user}/$userId');
-    return User.fromJson(response.data);
+    return User.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<User> updateUser(String userId, {String? name, bool? isAdmin}) async {
     final data = <String, dynamic>{};
     if (name != null) data['name'] = name;
     if (isAdmin != null) data['isAdmin'] = isAdmin;
-    
+
     final response = await _dio.put(
       '${ApiConstants.user}/$userId',
       data: data,
     );
-    return User.fromJson(response.data);
+    return User.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
+  /// Primary getMangoes used by the app — tries Firestore first (emulator),
+  /// then falls back to HTTP backend if Firestore returns nothing or fails.
   Future<List<MangoVariety>> getMangoes() async {
+    try {
+      final fs = await getMangoesFromFirestore();
+      if (fs.isNotEmpty) return fs;
+    } catch (_) {
+      // ignore and fall back to HTTP
+    }
+
     final response = await _dio.get(ApiConstants.mangoes);
-    return (response.data as List)
-        .map((e) => MangoVariety.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => MangoVariety.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<MangoVariety> getMango(String id) async {
+    try {
+      final fs = await getMangoFromFirestore(id);
+      if (fs != null) return fs;
+    } catch (_) {}
+
     final response = await _dio.get('${ApiConstants.mangoes}/$id');
-    return MangoVariety.fromJson(response.data);
+    return MangoVariety.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<List<Society>> getSocieties() async {
     final response = await _dio.get(ApiConstants.societies);
-    return (response.data as List)
-        .map((e) => Society.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => Society.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<List<Address>> getAddresses(String userId) async {
     final response = await _dio.get('${ApiConstants.addresses}/$userId');
-    return (response.data as List)
-        .map((e) => Address.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => Address.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<Address> createAddress(Map<String, dynamic> data) async {
     final response = await _dio.post(ApiConstants.addresses, data: data);
-    return Address.fromJson(response.data);
+    return Address.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<Address> updateAddress(String addressId, Map<String, dynamic> data) async {
     final response = await _dio.put('${ApiConstants.addresses}/$addressId', data: data);
-    return Address.fromJson(response.data);
+    return Address.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<void> deleteAddress(String addressId) async {
     await _dio.delete('${ApiConstants.addresses}/$addressId');
   }
 
-  Future<List<Order>> getUserOrders(String userId) async {
+  Future<List<app_order.Order>> getUserOrders(String userId) async {
+    try {
+      final fs = await getUserOrdersFromFirestore(userId);
+      if (fs.isNotEmpty) return fs;
+    } catch (_) {}
+
     final response = await _dio.get('${ApiConstants.orders}/user/$userId');
-    return (response.data as List)
-        .map((e) => Order.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => app_order.Order.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
-  Future<Order> getOrder(String orderId) async {
+  Future<app_order.Order> getOrder(String orderId) async {
     final response = await _dio.get('${ApiConstants.orders}/$orderId');
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
-  Future<Order> createOrder(Map<String, dynamic> data) async {
+  Future<app_order.Order> createOrder(Map<String, dynamic> data) async {
     final response = await _dio.post(ApiConstants.orders, data: data);
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<Map<String, dynamic>> createRazorpayOrder(String orderId, double amount) async {
@@ -127,7 +191,7 @@ class ApiService {
       ApiConstants.createRazorpayOrder,
       data: {'orderId': orderId, 'amount': amount},
     );
-    return response.data;
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   Future<Map<String, dynamic>> verifyPayment({
@@ -145,72 +209,70 @@ class ApiService {
         'orderId': orderId,
       },
     );
-    return response.data;
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   Future<Map<String, dynamic>> retryPayment(String orderId) async {
     final response = await _dio.post('${ApiConstants.orders}/$orderId/retry-payment');
-    return response.data;
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
   Future<String> getRazorpayKey() async {
     final response = await _dio.get(ApiConstants.razorpayKey);
-    return response.data['keyId'];
+    final body = response.data as Map<String, dynamic>;
+    return body['keyId'] as String;
   }
 
-  Future<List<Order>> getAllOrders({String? status, DateTime? startDate, DateTime? endDate}) async {
+  Future<List<app_order.Order>> getAllOrders({String? status, DateTime? startDate, DateTime? endDate}) async {
     final params = <String, dynamic>{};
     if (status != null) params['status'] = status;
     if (startDate != null) params['startDate'] = startDate.toIso8601String();
     if (endDate != null) params['endDate'] = endDate.toIso8601String();
-    
+
     final response = await _dio.get(ApiConstants.orders, queryParameters: params);
-    return (response.data as List)
-        .map((e) => Order.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => app_order.Order.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
-  Future<Order> updateOrderStatus(String orderId, String status) async {
+  Future<app_order.Order> updateOrderStatus(String orderId, String status) async {
     final response = await _dio.put(
       '${ApiConstants.orders}/$orderId/status',
       data: {'status': status},
     );
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
-  Future<Order> cancelOrder(String orderId, String reason) async {
+  Future<app_order.Order> cancelOrder(String orderId, String reason) async {
     final response = await _dio.put(
       '${ApiConstants.orders}/$orderId/cancel',
       data: {'reason': reason},
     );
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
-  Future<Order> markOrderDelivered(String orderId) async {
+  Future<app_order.Order> markOrderDelivered(String orderId) async {
     final response = await _dio.put('${ApiConstants.orders}/$orderId/deliver');
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<List<User>> getDeliveryStaff() async {
     final response = await _dio.get(ApiConstants.deliveryStaff);
-    return (response.data as List)
-        .map((e) => User.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => User.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
-  Future<Order> assignDeliveryStaff(String orderId, String staffId) async {
+  Future<app_order.Order> assignDeliveryStaff(String orderId, String staffId) async {
     final response = await _dio.put(
       '${ApiConstants.orders}/$orderId/assign',
       data: {'deliveryAssigneeId': staffId},
     );
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
-  Future<List<Order>> getDeliveryOrders(String staffId) async {
+  Future<List<app_order.Order>> getDeliveryOrders(String staffId) async {
     final response = await _dio.get('/api/delivery/orders/$staffId');
-    return (response.data as List)
-        .map((e) => Order.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => app_order.Order.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<void> registerPushToken(String userId, String token, String platform) async {
@@ -229,22 +291,27 @@ class ApiService {
   }
 
   Future<SeedWallet?> getSeedWallet(String userId) async {
+    // prefer Firestore (emulator)
+    try {
+      final fs = await getSeedWalletFromFirestore(userId);
+      if (fs != null) return fs;
+    } catch (_) {}
+
     try {
       final response = await _dio.get('${ApiConstants.seedWallet}/$userId');
       if (response.data != null) {
-        return SeedWallet.fromJson(response.data);
+        return SeedWallet.fromJson(Map<String, dynamic>.from(response.data as Map));
       }
       return null;
-    } catch (e) {
+    } catch (_) {
       return null;
     }
   }
 
   Future<List<SeedTransaction>> getSeedTransactions(String userId) async {
     final response = await _dio.get('${ApiConstants.seedWallet}/$userId/transactions');
-    return (response.data as List)
-        .map((e) => SeedTransaction.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => SeedTransaction.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<SeedReturn> requestSeedReturn(String orderId, String userId, int seedCount) async {
@@ -256,45 +323,43 @@ class ApiService {
         'requestedSeedCount': seedCount,
       },
     );
-    return SeedReturn.fromJson(response.data);
+    return SeedReturn.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<SeedReturn?> getOrderSeedReturn(String orderId) async {
     try {
       final response = await _dio.get('${ApiConstants.orders}/$orderId/seed-return');
       if (response.data != null) {
-        return SeedReturn.fromJson(response.data);
+        return SeedReturn.fromJson(Map<String, dynamic>.from(response.data as Map));
       }
       return null;
-    } catch (e) {
+    } catch (_) {
       return null;
     }
   }
 
   Future<List<SeedReturn>> getUserSeedReturns(String userId) async {
     final response = await _dio.get('${ApiConstants.seedReturns}/user/$userId');
-    return (response.data as List)
-        .map((e) => SeedReturn.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => SeedReturn.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<List<SeedReturn>> getAllSeedReturns() async {
     final response = await _dio.get(ApiConstants.seedReturns);
-    return (response.data as List)
-        .map((e) => SeedReturn.fromJson(e))
-        .toList();
+    final list = response.data as List<dynamic>;
+    return list.map((e) => SeedReturn.fromJson(Map<String, dynamic>.from(e as Map))).toList();
   }
 
   Future<SeedReturn> updateSeedReturnStatus(String id, String status, {String? collectedBy, int? collectedSeedCount}) async {
     final data = <String, dynamic>{'status': status};
     if (collectedBy != null) data['collectedBy'] = collectedBy;
     if (collectedSeedCount != null) data['collectedSeedCount'] = collectedSeedCount;
-    
+
     final response = await _dio.put(
       '${ApiConstants.seedReturns}/$id/status',
       data: data,
     );
-    return SeedReturn.fromJson(response.data);
+    return SeedReturn.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<SeedReturn> schedulePickup(String id, DateTime pickupDate) async {
@@ -302,7 +367,7 @@ class ApiService {
       '${ApiConstants.seedReturns}/$id/schedule-pickup',
       data: {'pickupDate': pickupDate.toIso8601String()},
     );
-    return SeedReturn.fromJson(response.data);
+    return SeedReturn.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
   Future<Map<String, dynamic>> redeemSeeds(String userId, int seedCount, String orderId, double amountSaved) async {
@@ -314,14 +379,14 @@ class ApiService {
         'amountSaved': amountSaved,
       },
     );
-    return response.data;
+    return Map<String, dynamic>.from(response.data as Map);
   }
 
-  Future<Order> processMangoCount(String orderId, int totalMangoCount) async {
+  Future<app_order.Order> processMangoCount(String orderId, int totalMangoCount) async {
     final response = await _dio.put(
       '${ApiConstants.orders}/$orderId/process-mangoes',
       data: {'totalMangoCount': totalMangoCount},
     );
-    return Order.fromJson(response.data);
+    return app_order.Order.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 }

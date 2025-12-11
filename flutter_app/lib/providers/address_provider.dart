@@ -3,6 +3,7 @@ import '../models/address.dart';
 import '../models/society.dart';
 import '../services/api_service.dart';
 import 'auth_provider.dart';
+import 'package:grolocal/services/api_service.dart';
 
 final societiesProvider = FutureProvider<List<Society>>((ref) async {
   final apiService = ref.read(apiServiceProvider);

@@ -1,23 +1,33 @@
+// lib/screens/auth/otp_screen.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:pinput/pinput.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../core/constants/spacing.dart';
-import '../../providers/auth_provider.dart';
 import '../../widgets/app_button.dart';
+import '../../providers/auth_provider.dart';
+import '../../models/user.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
+  final String verificationId; // kept for compatibility
   final String phone;
-  
-  const OtpScreen({super.key, required this.phone});
+
+  const OtpScreen({
+    super.key,
+    required this.verificationId,
+    required this.phone,
+  });
 
   @override
   ConsumerState<OtpScreen> createState() => _OtpScreenState();
 }
 
 class _OtpScreenState extends ConsumerState<OtpScreen> {
+  late String _currentVerificationId;
+
   final _otpController = TextEditingController();
   bool _isLoading = false;
   String? _error;
@@ -27,15 +37,17 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   @override
   void initState() {
     super.initState();
+    _currentVerificationId = widget.verificationId;
     _startResendTimer();
   }
 
   void _startResendTimer() {
     _timer?.cancel();
     setState(() => _resendTimer = 30);
+
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_resendTimer > 0) {
-        setState(() => _resendTimer--);
+        if (mounted) setState(() => _resendTimer--);
       } else {
         timer.cancel();
       }
@@ -44,8 +56,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
   Future<void> _verifyOtp() async {
     final otp = _otpController.text.trim();
+
     if (otp.length != 6) {
-      setState(() => _error = 'Please enter 6-digit OTP');
+      setState(() => _error = "Please enter 6-digit OTP");
       return;
     }
 
@@ -55,7 +68,14 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     });
 
     try {
-      final user = await ref.read(authProvider.notifier).verifyOtp(widget.phone, otp);
+      final User user =
+          await ref.read(authProvider.notifier).verifyOtp(
+                widget.phone,
+                otp,
+                verificationId: _currentVerificationId,
+              );
+
+      // Explicit navigation AFTER successful verification and state update.
       if (mounted) {
         if (user.name == null || user.name!.isEmpty) {
           context.go('/name');
@@ -64,33 +84,40 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         }
       }
     } catch (e) {
-      setState(() => _error = 'Invalid OTP. Please try again.');
+      setState(() => _error = 'Invalid OTP. Try again.');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
   Future<void> _resendOtp() async {
     if (_resendTimer > 0) return;
-    
+
+    setState(() {
+      _error = null;
+      _isLoading = true;
+    });
+
     try {
       await ref.read(authProvider.notifier).sendOtp(widget.phone);
       _startResendTimer();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('OTP sent successfully')),
+          const SnackBar(content: Text("OTP resent successfully")),
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Failed to resend OTP')),
-      );
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final defaultPinTheme = PinTheme(
+    final pinTheme = PinTheme(
       width: 50,
       height: 56,
       textStyle: const TextStyle(
@@ -131,42 +158,32 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Verify OTP',
+                  "Verify OTP",
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: Spacing.sm),
+                const SizedBox(height: 8),
                 Text(
-                  'Code sent to ${widget.phone}',
+                  "Code sent to ${widget.phone}",
                   style: const TextStyle(
                     fontSize: 16,
                     color: AppColors.textSecondary,
                   ),
                 ),
-                const SizedBox(height: Spacing.xxxxl),
+                const SizedBox(height: 40),
                 Center(
                   child: Pinput(
                     controller: _otpController,
                     length: 6,
-                    defaultPinTheme: defaultPinTheme,
-                    focusedPinTheme: defaultPinTheme.copyWith(
-                      decoration: defaultPinTheme.decoration!.copyWith(
-                        border: Border.all(color: AppColors.mangoYellow, width: 2),
-                      ),
-                    ),
-                    errorPinTheme: defaultPinTheme.copyWith(
-                      decoration: defaultPinTheme.decoration!.copyWith(
-                        border: Border.all(color: AppColors.error),
-                      ),
-                    ),
+                    defaultPinTheme: pinTheme,
                     onCompleted: (_) => _verifyOtp(),
                   ),
                 ),
                 if (_error != null) ...[
-                  const SizedBox(height: Spacing.lg),
+                  const SizedBox(height: 20),
                   Center(
                     child: Text(
                       _error!,
@@ -177,11 +194,11 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: Spacing.xxl),
+                const SizedBox(height: 24),
                 Center(
                   child: _resendTimer > 0
                       ? Text(
-                          'Resend OTP in 0:${_resendTimer.toString().padLeft(2, '0')}',
+                          "Resend OTP in 0:${_resendTimer.toString().padLeft(2, '0')}",
                           style: const TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 14,
@@ -190,7 +207,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                       : TextButton(
                           onPressed: _resendOtp,
                           child: const Text(
-                            'Resend OTP',
+                            "Resend OTP",
                             style: TextStyle(
                               color: AppColors.sunsetOrange,
                               fontWeight: FontWeight.w600,
@@ -198,9 +215,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                           ),
                         ),
                 ),
-                const SizedBox(height: Spacing.xxl),
+                const SizedBox(height: 24),
                 AppButton(
-                  text: 'Verify',
+                  text: "Verify OTP",
                   onPressed: _verifyOtp,
                   isLoading: _isLoading,
                 ),

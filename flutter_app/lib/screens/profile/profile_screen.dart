@@ -1,3 +1,4 @@
+// lib/screens/profile/profile_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,7 +15,9 @@ class ProfileScreen extends ConsumerWidget {
     final user = authState.user;
 
     if (user == null) {
-      return const Center(child: Text('Not logged in'));
+      return const Scaffold(
+        body: Center(child: Text('Not logged in')),
+      );
     }
 
     return Scaffold(
@@ -83,12 +86,12 @@ class ProfileScreen extends ConsumerWidget {
             _buildMenuItem(
               icon: Icons.location_on_outlined,
               title: 'Manage Addresses',
-              onTap: () => context.push('/addresses'),
+              onTap: () => GoRouter.of(context).push('/addresses'),
             ),
             _buildMenuItem(
               icon: Icons.receipt_long_outlined,
               title: 'Order History',
-              onTap: () => context.go('/orders'),
+              onTap: () => GoRouter.of(context).go('/orders'),
             ),
             _buildMenuItem(
               icon: Icons.notifications_outlined,
@@ -101,20 +104,21 @@ class ProfileScreen extends ConsumerWidget {
                 icon: Icons.admin_panel_settings_outlined,
                 title: 'Admin Panel',
                 subtitle: 'Manage orders and products',
-                onTap: () => context.push('/admin'),
+                onTap: () => GoRouter.of(context).push('/admin'),
               ),
             _buildMenuItem(
               icon: Icons.admin_panel_settings,
               title: user.isAdmin ? 'Disable Admin Mode' : 'Enable Admin Mode',
               subtitle: 'Toggle admin access',
               onTap: () async {
-                await ref.read(authProvider.notifier).toggleAdminStatus();
+                final newAdmin = !user.isAdmin;
+                // read notifier synchronously, call async method and await it
+                final notifier = ref.read(authProvider.notifier);
+                await notifier.toggleAdminStatus();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text(
-                        user.isAdmin ? 'Admin mode disabled' : 'Admin mode enabled',
-                      ),
+                      content: Text(newAdmin ? 'Admin mode enabled' : 'Admin mode disabled'),
                     ),
                   );
                 }
@@ -137,31 +141,45 @@ class ProfileScreen extends ConsumerWidget {
               onTap: () {},
             ),
             const SizedBox(height: Spacing.lg),
+
+            // ==== LOGOUT ITEM ====
             _buildMenuItem(
               icon: Icons.logout,
               title: 'Logout',
               textColor: AppColors.error,
               onTap: () {
+                // Show confirmation dialog
                 showDialog(
                   context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Logout?'),
-                    content: const Text('Are you sure you want to logout?'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Cancel'),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          ref.read(authProvider.notifier).logout();
-                          Navigator.pop(context);
-                          context.go('/auth');
-                        },
-                        child: const Text('Logout', style: TextStyle(color: AppColors.error)),
-                      ),
-                    ],
-                  ),
+                  builder: (dialogCtx) {
+                    return AlertDialog(
+                      title: const Text('Logout?'),
+                      content: const Text('Are you sure you want to logout?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogCtx),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            // close dialog first
+                            Navigator.pop(dialogCtx);
+
+                            // read notifier synchronously (safe) and call logout WITHOUT awaiting
+                            final authNotifier = ref.read(authProvider.notifier);
+                            authNotifier.logout();
+
+                            // navigate immediately to auth (or onboarding) so user sees login screen.
+                            // Use GoRouter.of(context).go so navigation happens right away.
+                            if (context.mounted) {
+                              GoRouter.of(context).go('/auth');
+                            }
+                          },
+                          child: const Text('Logout', style: TextStyle(color: AppColors.error)),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             ),
@@ -195,9 +213,7 @@ class ProfileScreen extends ConsumerWidget {
             color: textColor ?? AppColors.textPrimary,
           ),
         ),
-        subtitle: subtitle != null
-            ? Text(subtitle, style: const TextStyle(fontSize: 12))
-            : null,
+        subtitle: subtitle != null ? Text(subtitle, style: const TextStyle(fontSize: 12)) : null,
         trailing: const Icon(Icons.chevron_right, color: AppColors.textSecondary),
         onTap: onTap,
       ),
